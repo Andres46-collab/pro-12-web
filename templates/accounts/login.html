@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Iniciar Sesión{% endblock %}
+
+{% block content %}
+  <div class="auth-shell">
+    <div class="card">
+      <h1 class="page-title" style="margin-bottom: 4px;">Ingreso a Plataforma</h1>
+      <p class="page-subtitle" style="margin-bottom: 18px;">
+        Accede con tu usuario o RUT registrado en Fundación Apoyo Comunitario.
+      </p>
+
+      {% if error %}
+        <div class="errorlist">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="{% url 'accounts:login' %}">
+        {% csrf_token %}
+        <p>
+          <label for="id_username">Usuario o RUT:</label>
+          <input
+            id="id_username"
+            type="text"
+            name="username"
+            value="{{ username|default:'' }}"
+            placeholder="Ej. test_yovana o 12.345.678-5"
+            autocomplete="username"
+            required
+            autofocus
+          >
+        </p>
+
+        <p>
+          <label for="id_password">Contraseña:</label>
+          <input
+            id="id_password"
+            type="password"
+            name="password"
+            placeholder="Ingresa tu contraseña"
+            autocomplete="current-password"
+            required
+          >
+        </p>
+
+        <button type="submit" class="btn-orange" style="width: 100%; margin-top: 6px;">
+          Ingresar a PRO-12
+        </button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

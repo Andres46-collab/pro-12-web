@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}PRO-12 · Fundación Apoyo Comunitario{% endblock %}</title>
+  <style>
+    :root {
+      --bg-app: #f4f7fb;
+      --bg-card: #ffffff;
+      --ink-main: #0f172a;
+      --ink-muted: #475569;
+      --brand-blue: #0f52ba;
+      --brand-blue-hover: #0b3e8d;
+      --brand-orange: #f97316;
+      --brand-orange-hover: #ea580c;
+      --brand-emerald: #059669;
+      --brand-rose: #e11d48;
+      --border-soft: #e2e8f0;
+      --radius: 14px;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      --tap-min: 44px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: linear-gradient(180deg, #eef4ff 0%, var(--bg-app) 240px);
+      color: var(--ink-main);
+      line-height: 1.5;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    .topbar {
+      background: linear-gradient(135deg, var(--brand-blue) 0%, #1e40af 65%, #0284c7 100%);
+      color: #ffffff;
+      padding: 12px 16px;
+      box-shadow: 0 4px 16px rgba(15, 82, 186, 0.22);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .topbar-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #ffffff;
+      min-height: var(--tap-min);
+    }
+
+    .brand-badge {
+      background: var(--brand-orange);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.85rem;
+      padding: 7px 10px;
+      border-radius: 10px;
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 1rem;
+      font-weight: 700;
+      display: block;
+      line-height: 1.25;
+    }
+
+    .brand-sub {
+      font-size: 0.75rem;
+      opacity: 0.92;
+      display: block;
+      line-height: 1.25;
+    }
+
+    .nav-links {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .nav-links a,
+    .nav-links button.nav-logout {
+      color: #ffffff;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.86rem;
+      min-height: var(--tap-min);
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.16);
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 100%;
+      cursor: pointer;
+      transition: background 0.18s ease, transform 0.15s ease;
+    }
+
+    .nav-links a:hover,
+    .nav-links button.nav-logout:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    .nav-links a.cta-nav {
+      background: var(--brand-orange);
+      color: #ffffff;
+    }
+
+    .nav-links a.cta-nav:hover {
+      background: var(--brand-orange-hover);
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 18px auto 40px;
+      padding: 0 14px;
+    }
+
+    .auth-shell {
+      max-width: 440px;
+      margin: 12px auto 0;
+    }
+
+    .page-header {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 1.4rem;
+      font-weight: 800;
+      color: var(--ink-main);
+      line-height: 1.25;
+    }
+
+    .page-subtitle {
+      margin: 4px 0 0;
+      color: var(--ink-muted);
+      font-size: 0.9rem;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--brand-blue);
+    }
+
+    .messages {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 16px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .messages li {
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      background: #ecfdf5;
+      color: #065f46;
+      border-left: 5px solid var(--brand-emerald);
+    }
+
+    .messages li.error {
+      background: #ffe4e6;
+      color: #9f1239;
+      border-left-color: var(--brand-rose);
+    }
+
+    .errorlist {
+      list-style: none;
+      padding: 8px 12px;
+      margin: 0 0 12px;
+      border-radius: 10px;
+      background: #ffe4e6;
+      color: #9f1239;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .helptext {
+      display: block;
+      margin-top: 4px;
+      font-size: 0.82rem;
+      color: var(--ink-muted);
+    }
+
+    .btn, button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: var(--tap-min);
+      padding: 10px 15px;
+      border-radius: 10px;
+      border: none;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      text-decoration: none;
+      background: var(--brand-blue);
+      color: #ffffff;
+      width: 100%;
+      transition: background 0.18s ease, transform 0.12s ease;
+    }
+
+    .btn:hover, button:hover {
+      background: var(--brand-blue-hover);
+    }
+
+    .btn-orange {
+      background: var(--brand-orange);
+    }
+
+    .btn-orange:hover {
+      background: var(--brand-orange-hover);
+    }
+
+    .btn-emerald {
+      background: var(--brand-emerald);
+    }
+
+    .btn-emerald:hover {
+      background: #047857;
+    }
+
+    .btn-rose {
+      background: var(--brand-rose);
+    }
+
+    .btn-rose:hover {
+      background: #be123c;
+    }
+
+    .btn-secondary {
+      background: #e2e8f0;
+      color: var(--ink-main);
+    }
+
+    .btn-secondary:hover {
+      background: #cbd5e1;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="email"],
+    input[type="date"],
+    input[type="datetime-local"],
+    input[type="file"],
+    select,
+    textarea {
+      width: 100%;
+      min-height: var(--tap-min);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: var(--ink-main);
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+
+    input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--brand-blue);
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid rgba(15, 82, 186, 0.25);
+      border-color: var(--brand-blue);
+    }
+
+    form p {
+      margin: 0 0 14px;
+    }
+
+    form label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: var(--ink-main);
+    }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border-radius: 10px;
+      border: 1px solid var(--border-soft);
+    }
+
+    table {
+      width: 100%;
+      min-width: 640px;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-soft);
+      vertical-align: middle;
+    }
+
+    th {
+      background: #eff6ff;
+      color: var(--brand-blue);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    tr:hover td {
+      background: #f8fafc;
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #e0f2fe;
+      color: #0369a1;
+      white-space: nowrap;
+    }
+
+    .pill-ok {
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .pill-warn {
+      background: #fef3c7;
+      color: #92400e;
+    }
+
+    .pill-bad {
+      background: #ffe4e6;
+      color: #9f1239;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    .meta-item {
+      background: #f8fafc;
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .meta-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--ink-muted);
+      font-weight: 700;
+    }
+
+    .meta-value {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--ink-main);
+      margin-top: 2px;
+      word-break: break-word;
+    }
+
+    .doc-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      gap: 12px;
+    }
+
+    .doc-item {
+      border: 1px solid var(--border-soft);
+      border-left: 5px solid var(--brand-blue);
+      border-radius: 12px;
+      padding: 14px;
+      background: #fafcff;
+    }
+
+    .action-row {
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+
+    .qr-box {
+      display: flex;
+      justify-content: center;
+      padding: 16px;
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      border-radius: 12px;
+      margin: 12px 0;
+    }
+
+    .qr-box img {
+      max-width: 210px;
+      width: 100%;
+      height: auto;
+      border-radius: 8px;
+    }
+
+    @media (min-width: 640px) {
+      .container {
+        padding: 0 20px;
+        margin: 22px auto 44px;
+      }
+
+      .card {
+        padding: 20px 22px;
+      }
+
+      .page-title {
+        font-size: 1.55rem;
+      }
+
+      .meta-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .btn, button {
+        width: auto;
+      }
+
+      .action-row {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .action-row input[type="text"],
+      .action-row input[type="number"],
+      .action-row select {
+        width: auto;
+      }
+    }
+
+    @media (min-width: 960px) {
+      .topbar {
+        padding: 14px 24px;
+      }
+
+      .topbar-inner {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .nav-links {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+
+      .nav-links a,
+      .nav-links button.nav-logout {
+        width: auto;
+        border-radius: 999px;
+        padding: 8px 14px;
+        min-height: 38px;
+      }
+
+      .page-header {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      .page-title {
+        font-size: 1.65rem;
+      }
+
+      .meta-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% if user.is_authenticated %}{% url 'missions:lista' %}{% else %}{% url 'accounts:login' %}{% endif %}">
+        <span class="brand-badge">PRO-12</span>
+        <span>
+          <span class="brand-title">Fundación Apoyo Comunitario</span>
+          <span class="brand-sub">Red de Voluntariado y Respuesta Solidaria</span>
+        </span>
+      </a>
+      {% if user.is_authenticated %}
+        <nav class="nav-links" aria-label="Navegación principal">
+          <a href="{% url 'missions:lista' %}">Operativos</a>
+          <a href="{% url 'volunteers:lista' %}">Voluntarios</a>
+          <a href="{% url 'core:auditoria' %}">Auditoría Atlas</a>
+          <a class="cta-nav" href="{% url 'missions:crear' %}">+ Nuevo Operativo</a>
+          <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
+            {% csrf_token %}
+            <button type="submit" class="nav-logout">Salir</button>
+          </form>
+        </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="container">
+    {% if messages %}
+      <ul class="messages">
+        {% for message in messages %}
+          <li{% if message.tags %} class="{{ message.tags }}"{% endif %}>{{ message }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

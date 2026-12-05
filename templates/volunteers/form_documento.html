@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Subir Documento{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Subir Documento · {{ voluntario.nombre_completo }}</h1>
+      <p class="page-subtitle">RUT {{ voluntario.rut }} · Formatos permitidos: PDF, PNG o JPEG (máximo 5 MB).</p>
+    </div>
+    <a class="btn btn-secondary" href="{% url 'volunteers:detalle' voluntario.pk %}">Volver a la ficha</a>
+  </div>
+
+  <div class="card">
+    <form method="post" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="action-row" style="margin-top: 16px;">
+        <button type="submit" class="btn-orange">Subir Documento</button>
+        <a class="btn btn-secondary" href="{% url 'volunteers:detalle' voluntario.pk %}">Cancelar</a>
+      </div>
+    </form>
+  </div>
+{% endblock %}

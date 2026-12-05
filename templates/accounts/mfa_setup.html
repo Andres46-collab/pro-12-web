@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Configurar MFA{% endblock %}
+
+{% block content %}
+  <div class="auth-shell">
+    <div class="card">
+      <span class="pill" style="margin-bottom: 10px;">Protección de Cuenta</span>
+      <h1 class="page-title" style="margin-bottom: 4px;">Configurar Autenticación MFA</h1>
+      <p class="page-subtitle">
+        Escanea el código QR con Google Authenticator o Microsoft Authenticator y confirma con un código de 6 dígitos.
+      </p>
+
+      {% if qr_base64 %}
+        <div class="qr-box">
+          <img src="data:image/png;base64,{{ qr_base64 }}" alt="Código QR para configurar MFA">
+        </div>
+      {% endif %}
+
+      {% if secret %}
+        <p class="helptext" style="margin-bottom: 14px;">
+          Clave manual: <strong>{{ secret }}</strong>
+        </p>
+      {% endif %}
+
+      {% if error %}
+        <div class="errorlist">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="{% url 'accounts:mfa_setup' %}">
+        {% csrf_token %}
+        <p>
+          <label for="id_codigo_setup">Código de verificación (6 dígitos):</label>
+          <input
+            id="id_codigo_setup"
+            type="text"
+            name="codigo"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            placeholder="000000"
+            autocomplete="one-time-code"
+            required
+            autofocus
+          >
+        </p>
+
+        <button type="submit" class="btn-orange" style="width: 100%; margin-top: 6px;">
+          Activar MFA
+        </button>
+      </form>
+    </div>
+  </div>
+{% endblock %}

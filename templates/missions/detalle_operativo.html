@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · {{ operativo.titulo }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ operativo.titulo }}</h1>
+      <p class="page-subtitle">{{ operativo.get_tipo_display }} · {{ operativo.comuna }} · {{ operativo.get_estado_display }}</p>
+    </div>
+    <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Volver a operativos</a>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Detalle del Operativo</h2>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <div class="meta-label">Comuna</div>
+        <div class="meta-value">{{ operativo.comuna }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Sector / Dirección</div>
+        <div class="meta-value">{{ operativo.direccion_o_sector|default:"-" }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Radio Base</div>
+        <div class="meta-value">{{ operativo.radio_maximo_km }} km</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Cupos</div>
+        <div class="meta-value">{{ operativo.cupos_ocupados }} / {{ operativo.cupo_voluntarios }} (Libres: {{ operativo.cupos_disponibles }})</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Inicio</div>
+        <div class="meta-value">{{ operativo.fecha_inicio }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Término</div>
+        <div class="meta-value">{{ operativo.fecha_termino|default:"-" }}</div>
+      </div>
+    </div>
+    {% if operativo.descripcion %}
+      <p style="margin-top: 14px; margin-bottom: 0;"><strong>Descripción:</strong> {{ operativo.descripcion }}</p>
+    {% endif %}
+  </div>
+
+  {% if es_gestor %}
+    <div class="card">
+      <h2 class="card-title">Convocatoria por Filtro (Distancia km, Disponibilidad, Documentos y Cupos)</h2>
+      <form method="get" class="action-row" style="margin-bottom: 14px;">
+        <label for="id_radio">Rango máximo desde {{ operativo.comuna }} (km):</label>
+        <input id="id_radio" type="number" name="radio_km" min="1" max="200" value="{{ radio_filtro }}" style="width: 95px;">
+        <button type="submit">Simular Filtro</button>
+      </form>
+
+      <p>
+        <strong>Candidatos elegibles dentro de {{ radio_filtro }} km:</strong>
+        <span class="pill pill-ok">{{ candidatos|length }}</span>
+      </p>
+
+      {% if candidatos %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>RUT</th>
+                <th>Voluntario</th>
+                <th>Comuna</th>
+                <th>Distancia</th>
+                <th>Correo</th>
+                <th>Especialidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in candidatos %}
+                <tr>
+                  <td>{{ c.voluntario.rut }}</td>
+                  <td><strong>{{ c.voluntario.nombre_completo }}</strong></td>
+                  <td>{{ c.voluntario.comuna }}</td>
+                  <td><span class="pill">{{ c.distancia_km }} km ({{ c.fuente_distancia }})</span></td>
+                  <td>{{ c.voluntario.email|default:"Sin correo" }}</td>
+                  <td>{{ c.voluntario.especialidad|default:"-" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        {% if operativo.cupos_disponibles > 0 %}
+          <form method="post" action="{% url 'missions:convocar_filtro' operativo.pk %}" class="action-row" style="margin-top: 14px;">
+            {% csrf_token %}
+            <input type="hidden" name="radio_km" value="{{ radio_filtro }}">
+            <label for="id_rol_masivo">Rol a asignar:</label>
+            <input id="id_rol_masivo" type="text" name="rol_en_operativo" value="Apoyo Operativo">
+            <button type="submit" class="btn-orange">
+              Convocar y Enviar Correo (hasta {{ operativo.cupos_disponibles }} cupo(s))
+            </button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
+  {% endif %}
+
+  <div class="card">
+    <h2 class="card-title">Voluntarios Asignados y Convocados</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>RUT</th>
+            <th>Voluntario</th>
+            <th>Comuna</th>
+            <th>Distancia</th>
+            <th>Rol</th>
+            <th>Correo</th>
+            <th>Estado</th>
+            {% if es_gestor %}
+              <th>Cambiar estado</th>
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for asig in asignaciones %}
+            <tr>
+              <td>{{ asig.voluntario.rut }}</td>
+              <td><strong>{{ asig.voluntario.nombre_completo }}</strong></td>
+              <td>{{ asig.voluntario.comuna|default:"-" }}</td>
+              <td>{% if asig.distancia_estimada_km != None %}{{ asig.distancia_estimada_km }} km{% else %}-{% endif %}</td>
+              <td>{{ asig.rol_en_operativo|default:"-" }}</td>
+              <td>
+                {% if asig.correo_convocatoria_enviado %}
+                  <span class="pill pill-ok">Enviado</span>
+                {% else %}
+                  <span class="pill pill-warn">Pendiente</span>
+                {% endif %}
+              </td>
+              <td><span class="pill">{{ asig.get_estado_display }}</span></td>
+              {% if es_gestor %}
+                <td>
+                  <form method="post" action="{% url 'missions:actualizar_asignacion' asig.pk %}" class="action-row">
+                    {% csrf_token %}
+                    <select name="estado">
+                      {% for valor, etiqueta in estados_asignacion %}
+                        <option value="{{ valor }}" {% if asig.estado == valor %}selected{% endif %}>{{ etiqueta }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn-emerald">Actualizar</button>
+                  </form>
+                </td>
+              {% endif %}
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="8">Aún no hay voluntarios asignados a este operativo.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if es_gestor and form_asignacion %}
+    <div class="card">
+      <h2 class="card-title">Asignación Manual Individual</h2>
+      <form method="post">
+        {% csrf_token %}
+        {{ form_asignacion.as_p }}
+        <button type="submit">Asignar al Operativo</button>
+      </form>
+    </div>
+  {% endif %}
+{% endblock %}

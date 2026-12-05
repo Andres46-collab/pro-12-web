@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Verificación en Dos Pasos{% endblock %}
+
+{% block content %}
+  <div class="auth-shell">
+    <div class="card">
+      <span class="pill pill-warn" style="margin-bottom: 10px;">Seguridad MFA</span>
+      <h1 class="page-title" style="margin-bottom: 4px;">Verificación TOTP</h1>
+      <p class="page-subtitle" style="margin-bottom: 18px;">
+        Ingresa el código de 6 dígitos generado por tu aplicación autenticadora.
+      </p>
+
+      {% if error %}
+        <div class="errorlist">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" action="{% url 'accounts:mfa_verify' %}">
+        {% csrf_token %}
+        <p>
+          <label for="id_codigo">Código MFA (6 dígitos):</label>
+          <input
+            id="id_codigo"
+            type="text"
+            name="codigo"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            placeholder="000000"
+            autocomplete="one-time-code"
+            required
+            autofocus
+          >
+        </p>
+
+        <div class="action-row" style="margin-top: 8px;">
+          <button type="submit" class="btn-emerald" style="width: 100%;">Verificar Código</button>
+          <a class="btn btn-secondary" href="{% url 'accounts:login' %}" style="width: 100%;">Volver al inicio</a>
+        </div>
+      </form>
+    </div>
+  </div>
+{% endblock %}

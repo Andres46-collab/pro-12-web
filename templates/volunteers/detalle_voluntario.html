@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · {{ voluntario.nombre_completo }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ voluntario.nombre_completo }}</h1>
+      <p class="page-subtitle">RUT {{ voluntario.rut }} · Comuna {{ voluntario.comuna|default:"Sin comuna" }}</p>
+    </div>
+    <div class="action-row">
+      {% if es_gestor %}
+        <a class="btn btn-secondary" href="{% url 'volunteers:editar' voluntario.pk %}">Editar ficha</a>
+      {% endif %}
+      <a class="btn btn-orange" href="{% url 'volunteers:subir_documento' voluntario.pk %}">+ Subir documento</a>
+      <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Volver al listado</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Información de la Ficha</h2>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <div class="meta-label">Estado</div>
+        <div class="meta-value">{{ voluntario.get_estado_display }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Disponibilidad Convocatoria</div>
+        <div class="meta-value">
+          {% if voluntario.disponible_para_convocatoria %}Disponible{% else %}No disponible{% endif %}
+        </div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Condición Documental</div>
+        <div class="meta-value">
+          {% if voluntario.tiene_documentacion_vigente %}Aprobada y vigente{% else %}Sin respaldo vigente{% endif %}
+        </div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Comuna</div>
+        <div class="meta-value">{{ voluntario.comuna|default:"-" }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Especialidad</div>
+        <div class="meta-value">{{ voluntario.especialidad|default:"-" }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Correo electrónico</div>
+        <div class="meta-value">{{ voluntario.email|default:"-" }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Fecha de ingreso</div>
+        <div class="meta-value">{{ voluntario.fecha_ingreso }}</div>
+      </div>
+      {% if es_gestor %}
+        <div class="meta-item">
+          <div class="meta-label">Teléfono (Cifrado Fernet)</div>
+          <div class="meta-value">{{ voluntario.telefono|default:"-" }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Contacto de emergencia</div>
+          <div class="meta-value">{{ voluntario.contacto_emergencia|default:"-" }}</div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Documentos y Certificados</h2>
+    <ul class="doc-list">
+      {% for doc in documentos %}
+        <li class="doc-item">
+          <div class="action-row" style="justify-content: space-between;">
+            <div>
+              <strong>{{ doc.titulo }}</strong>
+              <span class="pill">{{ doc.get_tipo_documento_display }}</span>
+              <span class="pill {% if doc.estado_efectivo == 'APROBADO' %}pill-ok{% elif doc.estado_efectivo == 'VENCIDO' or doc.estado_efectivo == 'RECHAZADO' %}pill-bad{% else %}pill-warn{% endif %}">
+                {{ doc.etiqueta_estado_efectivo }}
+              </span>
+            </div>
+            {% if doc.archivo %}
+              <a class="btn btn-secondary" href="{% url 'volunteers:descargar_documento' doc.pk %}" target="_blank" rel="noopener">Ver / Descargar</a>
+            {% endif %}
+          </div>
+
+          <p class="page-subtitle" style="margin-top: 8px;">
+            {% if doc.fecha_vencimiento %}Vence: <strong>{{ doc.fecha_vencimiento }}</strong> · {% endif %}
+            {% if doc.estado_efectivo == "APROBADO" and doc.dias_para_vencer != None and doc.dias_para_vencer <= 15 and doc.dias_para_vencer >= 0 %}
+              <span class="pill pill-warn">Aviso: vence en {{ doc.dias_para_vencer }} día(s)</span> ·
+            {% endif %}
+            {% if doc.revisado_por %}Revisado por: <strong>{{ doc.revisado_por.get_username }}</strong>{% endif %}
+          </p>
+
+          {% if doc.observaciones %}
+            <p class="page-subtitle" style="margin-top: 4px;">Observaciones: {{ doc.observaciones }}</p>
+          {% endif %}
+
+          {% if es_gestor %}
+            <form method="post" action="{% url 'volunteers:revisar_documento' doc.pk %}" class="action-row" style="margin-top: 10px;">
+              {% csrf_token %}
+              <input type="text" name="observaciones" placeholder="Observación de revisión (opcional)" value="{{ doc.observaciones }}" style="min-width: 240px;">
+              <button type="submit" name="estado" value="APROBADO" class="btn-emerald">Aprobar</button>
+              <button type="submit" name="estado" value="RECHAZADO" class="btn-rose">Rechazar</button>
+              <button type="submit" name="estado" value="VENCIDO" class="btn-secondary">Marcar vencido</button>
+            </form>
+          {% endif %}
+        </li>
+      {% empty %}
+        <li class="doc-item">Sin documentos registrados todavía.</li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endblock %}

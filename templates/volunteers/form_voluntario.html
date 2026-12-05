@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · {{ titulo_pagina }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ titulo_pagina }}</h1>
+      <p class="page-subtitle">Completa los datos del voluntario; el teléfono y contacto de emergencia se cifran con Fernet.</p>
+    </div>
+    <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Volver</a>
+  </div>
+
+  <div class="card">
+    <form method="post">
+      {% csrf_token %}
+      {{ form.as_p }}
+      <div class="action-row" style="margin-top: 16px;">
+        <button type="submit" class="btn-orange">{{ texto_boton }}</button>
+        <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Cancelar</a>
+      </div>
+    </form>
+  </div>
+{% endblock %}

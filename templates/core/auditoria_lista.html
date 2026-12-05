@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Auditoría MongoDB Atlas{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Bitácora de Auditoría (MongoDB Atlas)</h1>
+      <p class="page-subtitle">Registro append-only de acciones críticas en la colección <code>audit_logs</code>.</p>
+    </div>
+  </div>
+
+  {% if not atlas_conectado %}
+    <div class="card">
+      <p style="margin: 0;">
+        <strong>Aviso:</strong> MongoDB Atlas no está conectado o <code>MONGODB_URI</code> aún tiene marcadores sin reemplazar en <code>.env</code>.
+      </p>
+    </div>
+  {% endif %}
+
+  <div class="card">
+    <form method="get" class="action-row">
+      <label for="id_accion">Acción:</label>
+      <select id="id_accion" name="accion">
+        <option value="">Todas las acciones</option>
+        {% for acc in acciones %}
+          <option value="{{ acc }}" {% if accion_filtro == acc %}selected{% endif %}>{{ acc }}</option>
+        {% endfor %}
+      </select>
+
+      <label for="id_limite">Registros:</label>
+      <input id="id_limite" type="number" name="limite" min="1" max="200" value="{{ limite }}" style="width: 90px;">
+
+      <button type="submit">Consultar</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Eventos Registrados</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Fecha / Hora (UTC)</th>
+            <th>Usuario / Rol</th>
+            <th>Acción</th>
+            <th>Recurso</th>
+            <th>Detalle</th>
+            <th>IP origen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ev in eventos %}
+            <tr>
+              <td>{{ ev.timestamp_utc }}</td>
+              <td>{{ ev.actor.username|default:"sistema" }} ({{ ev.actor.rol|default:"-" }})</td>
+              <td><span class="pill">{{ ev.accion }}</span></td>
+              <td>{{ ev.recurso.modelo }} #{{ ev.recurso.objeto_id }}</td>
+              <td>{{ ev.detalle }}</td>
+              <td>{{ ev.ip_origen|default:"-" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6">No hay eventos registrados o aún no se configura MongoDB Atlas.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endblock %}
