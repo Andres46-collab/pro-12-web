@@ -1,5 +1,5 @@
 from django.apps import AppConfig
 
 
-class NucleoConfig(AppConfig):
-    name = "nucleo"
+class CoreConfig(AppConfig):
+     name  ="núcleo"

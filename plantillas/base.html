@@ -1,0 +1,44 @@
+<!-- plantillas/base.html — Plantilla base responsiva con navegación y rol activo -->
+<!-- Muestra menú de navegación, rol y nombre de usuario en sesión y alertas del sistema. -->
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PRO-12 · Fundación Apoyo Comunitario</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+  <div class="container">
+    <a class="navbar-brand fw-bold" href="{% url 'inicio' %}">PRO-12 Emergencias</a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navPro12">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navPro12">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item"><a class="nav-link" href="{% url 'registro_voluntario' %}">Registro Voluntario</a></li>
+        <li class="nav-item"><a class="nav-link" href="{% url 'solicitud_publica' %}">Solicitud Pública</a></li>
+        <li class="nav-item"><a class="nav-link" href="{% url 'perfil_disponibilidad' %}">Perfil y Grilla</a></li>
+        <li class="nav-item"><a class="nav-link" href="{% url 'coordinacion_operaciones' %}">Coordinación</a></li>
+      </ul>
+      <div class="d-flex align-items-center gap-2 text-white small">
+        <span class="badge bg-info text-dark">{{ rol_activo }}</span>
+        <span>{{ nombre_usuario_activo }}</span>
+        <a class="btn btn-sm btn-outline-light" href="{% url 'iniciar_sesion' %}">Cambiar Rol / MFA</a>
+      </div>
+    </div>
+  </div>
+</nav>
+
+<main class="container pb-5">
+  {% if messages %}
+    {% for m in messages %}
+      <div class="alert alert-{{ m.tags }}">{{ m }}</div>
+    {% endfor %}
+  {% endif %}
+  {% block content %}{% endblock %}
+</main>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

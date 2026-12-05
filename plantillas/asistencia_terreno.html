@@ -1,0 +1,38 @@
+<!-- plantillas/asistencia_terreno.html — Control de asistencia en terreno para el líder -->
+<!-- Permite marcar PRESENTE, AUSENTE o JUSTIFICADO por voluntario y cerrar el operativo. -->
+{% extends "base.html" %}
+{% block content %}
+<div class="card shadow-sm mx-auto" style="max-width: 680px;">
+  <div class="card-header fw-bold">Asistencia en Terreno — {{ op.titulo }}</div>
+  <div class="card-body">
+    <form method="post">
+      {% csrf_token %}
+      <table class="table align-middle">
+        <thead>
+          <tr>
+            <th>Voluntario</th>
+            <th>Comuna</th>
+            <th>Estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in filas %}
+            <tr>
+              <td>{{ fila.vol.nombre }}</td>
+              <td>{{ fila.vol.comuna }}</td>
+              <td>
+                <select name="asist_{{ fila.vol.id }}" class="form-select form-select-sm">
+                  <option value="PRESENTE" {% if fila.estado == "PRESENTE" %}selected{% endif %}>PRESENTE</option>
+                  <option value="AUSENTE" {% if fila.estado == "AUSENTE" %}selected{% endif %}>AUSENTE</option>
+                  <option value="JUSTIFICADO" {% if fila.estado == "JUSTIFICADO" %}selected{% endif %}>JUSTIFICADO</option>
+                </select>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <button type="submit" class="btn btn-success">Guardar Asistencia y Cerrar Operativo</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

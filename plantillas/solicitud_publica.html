@@ -1,0 +1,43 @@
+<!-- plantillas/solicitud_publica.html — Formulario público de solicitud de ayuda -->
+<!-- Permite enviar solicitudes de emergencia con celular, comuna, dirección, código OTP y detalle. -->
+{% extends "base.html" %}
+{% block content %}
+<div class="card shadow-sm mx-auto" style="max-width: 600px;">
+  <div class="card-header fw-bold">Solicitud Pública de Emergencia (/solicitar-ayuda)</div>
+  <div class="card-body">
+    <form method="post">
+      {% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label">Nombre solicitante</label>
+        <input type="text" name="solicitante" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Teléfono (+56 9 ...)</label>
+        <input type="text" name="telefono" class="form-control" value="+56 9 7788 1122" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Comuna</label>
+        <select name="comuna" class="form-select">
+          <option>Cerrillos</option>
+          <option>Maipú</option>
+          <option>Puente Alto</option>
+          <option>Santiago Centro</option>
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Dirección</label>
+        <input type="text" name="direccion" class="form-control" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Código OTP (6 dígitos)</label>
+        <input type="text" name="codigo_otp" class="form-control" value="482910" required>
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Descripción de la emergencia</label>
+        <textarea name="descripcion" rows="3" class="form-control" required></textarea>
+      </div>
+      <button type="submit" class="btn btn-success">Enviar Solicitud</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

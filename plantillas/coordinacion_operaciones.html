@@ -1,0 +1,121 @@
+<!-- plantillas/coordinacion_operaciones.html — Panel de coordinación de operativos y documentos -->
+<!-- Permite crear operativos, aprobar/rechazar certificados, ver aptos y ampliar radio/líder. -->
+{% extends "base.html" %}
+{% block content %}
+<h2 class="h4 mb-3">Panel de Coordinación de Operativos y Documentos</h2>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-bold">Publicar Nuevo Operativo</div>
+      <div class="card-body">
+        <form method="post">
+          {% csrf_token %}
+          <input type="hidden" name="accion" value="crear_op">
+          <div class="mb-2">
+            <label class="form-label">Título</label>
+            <input type="text" name="titulo" class="form-control" required>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label">Comuna</label>
+              <select name="comuna" class="form-select">
+                <option>Cerrillos</option>
+                <option>Maipú</option>
+                <option>Puente Alto</option>
+                <option>Santiago Centro</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Radio inicial (km)</label>
+              <input type="number" name="radio_km" class="form-control" value="5" min="1" required>
+            </div>
+          </div>
+          <div class="row g-2 mb-2">
+            <div class="col-md-6">
+              <label class="form-label">Cupo mínimo</label>
+              <input type="number" name="cupos_minimos" class="form-control" value="3" min="1" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label">Cupos totales</label>
+              <input type="number" name="cupos_totales" class="form-control" value="5" min="1" required>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Dirección exacta</label>
+            <input type="text" name="direccion_exacta" class="form-control" required>
+          </div>
+          <button type="submit" class="btn btn-primary">Publicar Operativo</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-bold">Documentos en Revisión</div>
+      <div class="card-body">
+        {% for doc in docs_pendientes %}
+          <div class="d-flex justify-content-between align-items-center border-bottom py-2 gap-2">
+            <div>
+              <div class="fw-bold">{{ doc.titulo }}</div>
+              <div class="small text-muted">{{ doc.voluntario.nombre }} · Vence: {{ doc.fecha_vencimiento }}</div>
+            </div>
+            <div class="d-flex gap-1">
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="accion" value="aprobar_doc">
+                <input type="hidden" name="doc_id" value="{{ doc.id }}">
+                <button class="btn btn-sm btn-success">Aprobar</button>
+              </form>
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="accion" value="rechazar_doc">
+                <input type="hidden" name="doc_id" value="{{ doc.id }}">
+                <button class="btn btn-sm btn-outline-danger">Rechazar</button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <p class="text-muted">No hay documentos pendientes de revisión.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card shadow-sm">
+      <div class="card-header fw-bold">Matching, Liderazgo por Antigüedad y Reconvocatoria</div>
+      <div class="card-body">
+        {% for item in ops_con_matching %}
+          {% with op=item.op %}
+            <div class="border-bottom py-2">
+              <div class="fw-bold">{{ op.titulo }}</div>
+              <div class="small text-muted">
+                Radio: {{ op.radio_km }} km · Cupos: {{ op.cupos_confirmados }}/{{ op.cupos_totales }} (mín. {{ op.cupos_minimos }}) ·
+                Aptos: <strong>{{ item.aptos_count }}</strong>
+              </div>
+              <div class="small text-muted mb-2">
+                Líder actual: {% if op.lider_asignado %}{{ op.lider_asignado.nombre }}{% else %}Sin asignar{% endif %}
+                {% if item.lider_sugerido %}· Sugerido por antigüedad: <strong>{{ item.lider_sugerido.nombre }}</strong> ({{ item.lider_sugerido.antiguedad_meses }}m){% endif %}
+              </div>
+              <div class="d-flex gap-2 flex-wrap">
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="accion" value="ampliar_radio">
+                  <input type="hidden" name="op_id" value="{{ op.id }}">
+                  <button class="btn btn-sm btn-warning">Ampliar Radio y Reconvocar</button>
+                </form>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="accion" value="asignar_lider_sugerido">
+                  <input type="hidden" name="op_id" value="{{ op.id }}">
+                  <button class="btn btn-sm btn-outline-primary">Asignar Líder Sugerido</button>
+                </form>
+              </div>
+            </div>
+          {% endwith %}
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
