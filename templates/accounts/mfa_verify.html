@@ -38,6 +38,13 @@
           <a class="btn btn-secondary" href="{% url 'accounts:login' %}" style="width: 100%;">Volver al inicio</a>
         </div>
       </form>
+
+      <form method="post" action="{% url 'accounts:mfa_reset' %}" style="margin-top: 10px;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary" style="width: 100%;">
+          No tengo el QR / Cambiar dispositivo
+        </button>
+      </form>
     </div>
   </div>
 {% endblock %}

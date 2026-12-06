@@ -1,5 +1,5 @@
 """
-Vistas de autenticación, verificación MFA (TOTP) y vinculación inicial mediante QR para PRO-12.
+Vistas de autenticación, verificación MFA (TOTP), reconfiguración de QR y cierre de sesión para PRO-12.
 """
 
 import base64
@@ -103,11 +103,11 @@ def login_view(request):
 def mfa_setup_view(request):
     """
     Permite a cualquier administrador o usuario vincular su celular escaneando el QR
-    la primera vez que ingresa, sin depender de la consola.
+    la primera vez que ingresa o tras restablecer su MFA, sin depender de la consola.
     """
     user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
-    if not user_id:
-        return redirect("accounts:login")
+    if not user_id and request.user.is_authenticated:
+        user_id = request.user.pk
 
     user = User.objects.filter(pk=user_id, is_active=True).first()
     if not user:
@@ -195,6 +195,39 @@ def mfa_verify_view(request):
         error = "Código MFA inválido o expirado."
 
     return render(request, "accounts/mfa_verify.html", {"error": error})
+
+
+@require_http_methods(["POST"])
+def mfa_reset_view(request):
+    """
+    Limpia el secreto MFA del usuario en sesión previa para que pueda generar
+    y escanear un código QR nuevo sin usar la consola.
+    """
+    user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
+    if not user_id:
+        return redirect("accounts:login")
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if not user:
+        request.session.pop(SESSION_PRE_MFA_USER_ID, None)
+        return redirect("accounts:login")
+
+    user.mfa_secreto_cifrado = ""
+    user.mfa_habilitado = False
+    user.save(update_fields=["mfa_secreto_cifrado", "mfa_habilitado"])
+
+    request.session.pop(SESSION_SETUP_MFA_SECRET, None)
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.MFA_VERIFICADO,
+        modelo_afectado="Usuario",
+        objeto_id=user.pk,
+        detalle=f"Reconfiguración de QR solicitada desde /accounts/mfa/ por {user.get_username()}.",
+    )
+
+    messages.info(request, "MFA restablecido. Escanea el nuevo código QR para vincular tu dispositivo.")
+    return redirect("accounts:mfa_setup")
 
 
 @require_http_methods(["POST"])
