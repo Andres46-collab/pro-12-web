@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="p-5 mb-4 bg-white rounded-3 shadow-sm">
+    <h1 class="display-6 fw-bold">Plataforma de Coordinación de Emergencias PRO-12</h1>
+    <p class="lead">Módulos operativos listos para gestión de voluntarios, asignación FIFO y control en terreno.</p>
+    <hr>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="/voluntarios/" class="btn btn-primary">1. Gestionar Voluntarios</a>
+        <a href="/operaciones/" class="btn btn-success">2. Operaciones y Cupos FIFO</a>
+        <a href="/terreno/" class="btn btn-dark">3. Asistencia en Terreno</a>
+    </div>
+</div>
+{% endblock %}

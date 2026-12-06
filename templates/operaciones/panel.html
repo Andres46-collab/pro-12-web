@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block content %}
+<h2 class="mb-3">Operaciones de Emergencia y Asignación FIFO</h2>
+<div class="card mb-4 shadow-sm">
+    <div class="card-header fw-bold">Nueva Emergencia</div>
+    <div class="card-body">
+        <form method="post" class="row g-2">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="crear_emergencia">
+            <div class="col-md-3"><input type="text" name="titulo" class="form-control" placeholder="Título emergencia" required></div>
+            <div class="col-md-3"><input type="text" name="ubicacion" class="form-control" placeholder="Comuna / Lugar" required></div>
+            <div class="col-md-3"><input type="text" name="descripcion" class="form-control" placeholder="Descripción breve" required></div>
+            <div class="col-md-2"><input type="number" name="cupos_totales" class="form-control" value="5" min="1" required></div>
+            <div class="col-md-1"><button type="submit" class="btn btn-success w-100">Crear</button></div>
+        </form>
+    </div>
+</div>
+
+{% for e in emergencias %}
+<div class="card mb-3 shadow-sm">
+    <div class="card-body">
+        <h5>{{ e.titulo }} <small class="text-muted">({{ e.ubicacion }})</small></h5>
+        <p>{{ e.descripcion }}</p>
+        <p><strong>Cupos disponibles:</strong> {{ e.cupos_disponibles }} / {{ e.cupos_totales }}</p>
+        <form method="post" class="row g-2 mb-3">
+            {% csrf_token %}
+            <input type="hidden" name="accion" value="postular">
+            <input type="hidden" name="emergencia_id" value="{{ e.id }}">
+            <div class="col-md-6">
+                <select name="voluntario_id" class="form-select" required>
+                    <option value="">Selecciona voluntario aprobado...</option>
+                    {% for v in voluntarios %}
+                    <option value="{{ v.id }}">{{ v.nombre_completo }} ({{ v.rut }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3"><button type="submit" class="btn btn-primary">Asignar Cupo FIFO</button></div>
+        </form>
+        <ul class="list-group">
+            {% for a in e.asignaciones.all %}
+            <li class="list-group-item d-flex justify-content-between">
+                <span>{{ a.voluntario.nombre_completo }}</span>
+                <span class="badge {% if a.estado == 'ASIGNADO' %}bg-success{% else %}bg-warning text-dark{% endif %}">{{ a.get_estado_display }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+    </div>
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,61 @@
+{% extends 'base.html' %}
+{% block content %}
+<h2 class="mb-3">Voluntarios y Acreditación</h2>
+
+{% if messages %}
+  {% for message in messages %}
+    <div class="alert alert-{{ message.tags|default:'info' }}">{{ message }}</div>
+  {% endfor %}
+{% endif %}
+
+<div class="card mb-4 shadow-sm">
+  <div class="card-body">
+    <form method="post" class="row g-2">
+      {% csrf_token %}
+      <div class="col-md-2">
+        <input type="text" name="rut" class="form-control" placeholder="RUT (opcional)">
+      </div>
+      <div class="col-md-3">
+        <input type="text" name="nombre_completo" class="form-control" placeholder="Nombre completo" required>
+      </div>
+      <div class="col-md-3">
+        <input type="email" name="correo" class="form-control" placeholder="Correo electrónico" required>
+      </div>
+      <div class="col-md-2">
+        <input type="text" name="especialidad" class="form-control" placeholder="Rol (ej: Logística)" required>
+      </div>
+      <div class="col-md-2">
+        <button type="submit" name="accion" value="crear" class="btn btn-primary w-100">
+          Registrar voluntario
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+{% for v in voluntarios %}
+  <div class="card mb-2 shadow-sm">
+    <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <strong>{{ v.nombre_completo }}</strong> — {{ v.correo }} — Rol: {{ v.especialidad }} —
+        Estado: <strong>{{ v.get_estado_documentos_display }}</strong>
+      </div>
+      <form method="post" class="m-0">
+        {% csrf_token %}
+        <input type="hidden" name="voluntario_id" value="{{ v.id }}">
+        {% if v.estado_documentos == 'APROBADO' %}
+          <button type="submit" name="accion" value="toggle_acreditacion" class="btn btn-primary btn-sm">
+            Quitar acreditación
+          </button>
+        {% else %}
+          <button type="submit" name="accion" value="toggle_acreditacion" class="btn btn-primary btn-sm">
+            Acreditar
+          </button>
+        {% endif %}
+      </form>
+    </div>
+  </div>
+{% empty %}
+  <div class="alert alert-secondary">No hay voluntarios registrados.</div>
+{% endfor %}
+{% endblock %}

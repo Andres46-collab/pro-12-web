@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% block content %}
+<h2 class="mb-3">Control de Asistencia en Terreno</h2>
+<table class="table table-bordered bg-white shadow-sm">
+    <thead class="table-dark">
+        <tr><th>Emergencia</th><th>Voluntario</th><th>RUT</th><th>Asistencia</th></tr>
+    </thead>
+    <tbody>
+        {% for a in asignaciones %}
+        <tr>
+            <td>{{ a.emergencia.titulo }}</td>
+            <td>{{ a.voluntario.nombre_completo }}</td>
+            <td>{{ a.voluntario.rut }}</td>
+            <td>
+                {% if a.asistencia.presente %}
+                <span class="badge bg-success">Presente ({{ a.asistencia.hora_checkin|date:"H:i" }})</span>
+                {% else %}
+                <form method="post" class="d-flex gap-2">
+                    {% csrf_token %}
+                    <input type="hidden" name="asignacion_id" value="{{ a.id }}">
+                    <input type="text" name="observaciones" class="form-control form-control-sm" placeholder="Observación">
+                    <button type="submit" class="btn btn-sm btn-success">Marcar Presente</button>
+                </form>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="text-center">No hay voluntarios con cupo asignado.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

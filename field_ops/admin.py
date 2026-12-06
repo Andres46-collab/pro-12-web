@@ -1,3 +1,6 @@
 from django.contrib import admin
+from .models import RegistroAsistencia
 
-# Register your models here.
+@admin.register(RegistroAsistencia)
+class RegistroAsistenciaAdmin(admin.ModelAdmin):
+    list_display = ('asignacion', 'presente', 'hora_checkin', 'observaciones')
