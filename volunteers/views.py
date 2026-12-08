@@ -27,6 +27,7 @@ from accounts.models import Rol
 from accounts.rbac import roles_requeridos
 from core.audit import AccionAuditoria, registrar_evento
 from core.geo import CHOICES_COMUNAS
+from core.validators import validar_rut_disponible_para_registro
 from missions.models import AsignacionOperativo, Operativo
 from volunteers.forms import DocumentoVoluntarioForm, VoluntarioForm
 from volunteers.models import (
@@ -35,9 +36,7 @@ from volunteers.models import (
     DocumentoVoluntario,
     Voluntario,
     formatear_disponibilidad_legible,
-    normalizar_rut,
     validar_archivo_documento,
-    validar_rut_chileno,
 )
 
 User = get_user_model()
@@ -298,88 +297,84 @@ def inscribirse_voluntario_view(request):
             error = "Debes marcar la casilla 'No soy un robot' para confirmar y enviar tu inscripción."
         else:
             try:
-                rut_normalizado = normalizar_rut(form_data["rut"])
-                validar_rut_chileno(rut_normalizado)
+                rut_normalizado = validar_rut_disponible_para_registro(
+                    form_data["rut"], User, Voluntario
+                )
                 validar_archivo_documento(archivo_doc)
                 validate_password(password)
             except ValidationError as exc:
                 error = " ".join(exc.messages)
             else:
-                if Voluntario.objects.filter(rut=rut_normalizado).exists():
-                    error = "Ya existe un voluntario registrado con ese RUT."
-                elif User.objects.filter(rut__iexact=rut_normalizado).exists():
-                    error = "Ya existe una cuenta de usuario registrada con ese RUT."
-                else:
-                    with transaction.atomic():
-                        usuario_vol = _crear_usuario_voluntario(
-                            rut_normalizado=rut_normalizado,
-                            nombres=form_data["nombres"],
-                            apellidos=form_data["apellidos"],
-                            email=form_data["email"],
-                            password=password,
-                            telefono=form_data["telefono"],
-                        )
-
-                        disponibilidad_serializada = json.dumps(planilla_limpia, ensure_ascii=False)
-                        voluntario = Voluntario(
-                            usuario=usuario_vol,
-                            rut=rut_normalizado,
-                            nombres=form_data["nombres"],
-                            apellidos=form_data["apellidos"],
-                            email=form_data["email"],
-                            comuna=form_data["comuna"],
-                            especialidad=especialidad_final,
-                            disponibilidad_horaria=disponibilidad_serializada,
-                            estado=Voluntario.Estado.INACTIVO,
-                            disponible_para_convocatoria=False,
-                            telefono=form_data["telefono"],
-                            contacto_emergencia=form_data["contacto_emergencia"],
-                        )
-                        voluntario.save()
-
-                        if tipo_doc_sel.startswith("CAT:"):
-                            cat_nombre = tipo_doc_sel.split(":", 1)[1].strip()
-                            tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.LICENCIA
-                            titulo_final = f"[{cat_nombre}] {titulo_doc_ingresado}".strip()
-                        elif tipo_doc_sel == DocumentoVoluntario.TipoDocumento.OTRO:
-                            tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.OTRO
-                            titulo_final = f"[Tipo: {tipo_otro_texto}] {titulo_doc_ingresado}".strip()
-                        else:
-                            tipo_doc_modelo = (
-                                tipo_doc_sel
-                                if tipo_doc_sel in DocumentoVoluntario.TipoDocumento.values
-                                else DocumentoVoluntario.TipoDocumento.OTRO
-                            )
-                            titulo_final = titulo_doc_ingresado
-
-                        documento = DocumentoVoluntario(
-                            voluntario=voluntario,
-                            tipo_documento=tipo_doc_modelo,
-                            titulo=titulo_final,
-                            archivo=archivo_doc,
-                            fecha_emision=timezone.localdate(),
-                            fecha_vencimiento=fecha_vencimiento,
-                            estado=DocumentoVoluntario.EstadoRevision.PENDIENTE,
-                            observaciones="Adjuntado en inscripción pública; pendiente de validación por gestión.",
-                        )
-                        documento.save()
-
-                    registrar_evento(
-                        request=request,
-                        accion=AccionAuditoria.SUBIDA_DOCUMENTO,
-                        modelo_afectado="Voluntario",
-                        objeto_id=voluntario.pk,
-                        detalle=(
-                            f"Inscripción pública con cuenta '{usuario_vol.username}' pendiente de validación: "
-                            f"{voluntario.rut} ({voluntario.nombre_completo}), especialidad '{especialidad_final}', "
-                            f"disponibilidad '{formatear_disponibilidad_legible(disponibilidad_serializada)}', "
-                            f"documento '{documento.titulo}'."
-                        ),
+                with transaction.atomic():
+                    usuario_vol = _crear_usuario_voluntario(
+                        rut_normalizado=rut_normalizado,
+                        nombres=form_data["nombres"],
+                        apellidos=form_data["apellidos"],
+                        email=form_data["email"],
+                        password=password,
+                        telefono=form_data["telefono"],
                     )
-                    registrado = True
-                    usuario_creado_username = usuario_vol.username
-                    form_data = {}
-                    planilla_json_inicial = "{}"
+
+                    disponibilidad_serializada = json.dumps(planilla_limpia, ensure_ascii=False)
+                    voluntario = Voluntario(
+                        usuario=usuario_vol,
+                        rut=rut_normalizado,
+                        nombres=form_data["nombres"],
+                        apellidos=form_data["apellidos"],
+                        email=form_data["email"],
+                        comuna=form_data["comuna"],
+                        especialidad=especialidad_final,
+                        disponibilidad_horaria=disponibilidad_serializada,
+                        estado=Voluntario.Estado.INACTIVO,
+                        disponible_para_convocatoria=False,
+                        telefono=form_data["telefono"],
+                        contacto_emergencia=form_data["contacto_emergencia"],
+                    )
+                    voluntario.save()
+
+                    if tipo_doc_sel.startswith("CAT:"):
+                        cat_nombre = tipo_doc_sel.split(":", 1)[1].strip()
+                        tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.LICENCIA
+                        titulo_final = f"[{cat_nombre}] {titulo_doc_ingresado}".strip()
+                    elif tipo_doc_sel == DocumentoVoluntario.TipoDocumento.OTRO:
+                        tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.OTRO
+                        titulo_final = f"[Tipo: {tipo_otro_texto}] {titulo_doc_ingresado}".strip()
+                    else:
+                        tipo_doc_modelo = (
+                            tipo_doc_sel
+                            if tipo_doc_sel in DocumentoVoluntario.TipoDocumento.values
+                            else DocumentoVoluntario.TipoDocumento.OTRO
+                        )
+                        titulo_final = titulo_doc_ingresado
+
+                    documento = DocumentoVoluntario(
+                        voluntario=voluntario,
+                        tipo_documento=tipo_doc_modelo,
+                        titulo=titulo_final,
+                        archivo=archivo_doc,
+                        fecha_emision=timezone.localdate(),
+                        fecha_vencimiento=fecha_vencimiento,
+                        estado=DocumentoVoluntario.EstadoRevision.PENDIENTE,
+                        observaciones="Adjuntado en inscripción pública; pendiente de validación por gestión.",
+                    )
+                    documento.save()
+
+                registrar_evento(
+                    request=request,
+                    accion=AccionAuditoria.SUBIDA_DOCUMENTO,
+                    modelo_afectado="Voluntario",
+                    objeto_id=voluntario.pk,
+                    detalle=(
+                        f"Inscripción pública con cuenta '{usuario_vol.username}' pendiente de validación: "
+                        f"{voluntario.rut} ({voluntario.nombre_completo}), especialidad '{especialidad_final}', "
+                        f"disponibilidad '{formatear_disponibilidad_legible(disponibilidad_serializada)}', "
+                        f"documento '{documento.titulo}'."
+                    ),
+                )
+                registrado = True
+                usuario_creado_username = usuario_vol.username
+                form_data = {}
+                planilla_json_inicial = "{}"
 
     return render(
         request,
