@@ -1,19 +1,23 @@
 """
-Vistas de autenticación por RUT, verificación MFA (TOTP + códigos de respaldo),
-bloqueo por fuerza bruta y vinculación inicial mediante QR para PRO-12.
+Vistas de autenticación por RUT (voluntarios) y nombre genérico (administración/secretaría),
+verificación MFA (TOTP + códigos de respaldo), bloqueo por fuerza bruta
+y vinculación inicial mediante QR para PRO-12.
 """
 
 import base64
 import hashlib
 import re
 import secrets
+import time
 from io import BytesIO
 
 import pyotp
 import qrcode
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.core.cache import cache
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
@@ -51,30 +55,36 @@ def _obtener_ip_cliente(request) -> str:
     return (request.META.get("REMOTE_ADDR") or "0.0.0.0").strip()
 
 
-def _clave_cache_intentos(rut_ingresado: str, ip: str) -> str:
-    ident = _normalizar_rut_busqueda(rut_ingresado).lower() or "vacio"
+def _clave_cache_intentos(identificador_ingresado: str, ip: str) -> str:
+    texto = (identificador_ingresado or "").strip()
+    if any(ch.isdigit() for ch in texto):
+        ident = _normalizar_rut_busqueda(texto).lower() or "vacio"
+    else:
+        ident = texto.lower() or "vacio"
     digest = hashlib.sha256(f"{ident}:{ip}".encode("utf-8")).hexdigest()[:24]
     return f"pro12_login_fail_{digest}"
 
 
-def _obtener_estado_bloqueo(rut_ingresado: str, ip: str) -> tuple[bool, int]:
-    clave = _clave_cache_intentos(rut_ingresado, ip)
+def _obtener_estado_bloqueo(identificador_ingresado: str, ip: str) -> tuple[bool, int]:
+    clave = _clave_cache_intentos(identificador_ingresado, ip)
     data = cache.get(clave) or {}
     bloqueado_hasta = int(data.get("bloqueado_hasta") or 0)
-    import time
     ahora = int(time.time())
     if bloqueado_hasta > ahora:
         return True, bloqueado_hasta - ahora
     return False, 0
 
 
-def _registrar_intento_fallido(rut_ingresado: str, ip: str) -> tuple[int, bool, int]:
-    import time
-    clave = _clave_cache_intentos(rut_ingresado, ip)
+def _registrar_intento_fallido(identificador_ingresado: str, ip: str) -> tuple[int, bool, int]:
+    clave = _clave_cache_intentos(identificador_ingresado, ip)
     ahora = int(time.time())
     data = cache.get(clave) or {"intentos": 0, "bloqueado_hasta": 0}
     if int(data.get("bloqueado_hasta") or 0) > ahora:
-        return int(data.get("intentos") or MAX_INTENTOS_FALLIDOS), True, int(data["bloqueado_hasta"]) - ahora
+        return (
+            int(data.get("intentos") or MAX_INTENTOS_FALLIDOS),
+            True,
+            int(data["bloqueado_hasta"]) - ahora,
+        )
 
     intentos = int(data.get("intentos") or 0) + 1
     bloqueado = False
@@ -93,8 +103,8 @@ def _registrar_intento_fallido(rut_ingresado: str, ip: str) -> tuple[int, bool, 
     return intentos, bloqueado, restante
 
 
-def _limpiar_intentos_fallidos(rut_ingresado: str, ip: str) -> None:
-    cache.delete(_clave_cache_intentos(rut_ingresado, ip))
+def _limpiar_intentos_fallidos(identificador_ingresado: str, ip: str) -> None:
+    cache.delete(_clave_cache_intentos(identificador_ingresado, ip))
 
 
 def _generar_codigos_respaldo(cantidad: int = 8) -> list[str]:
@@ -139,12 +149,18 @@ def _consumir_codigo_respaldo_si_valido(user, codigo_ingresado: str) -> bool:
 
 def _obtener_codigo_rol(user) -> str:
     rol = getattr(user, "rol", None)
-    return (getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")).strip().upper()
+    return (
+        getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")
+    ).strip().upper()
 
 
 def _es_usuario_gestion(user) -> bool:
     codigo = _obtener_codigo_rol(user)
-    return codigo in {"ADMIN", "COORDINADOR", "SECRETARIA"} or bool(getattr(user, "is_superuser", False))
+    return (
+        codigo in {"ADMIN", "COORDINADOR", "SECRETARIA"}
+        or bool(getattr(user, "is_superuser", False))
+        or bool(getattr(user, "is_staff", False))
+    )
 
 
 def _es_usuario_voluntario(user) -> bool:
@@ -157,7 +173,7 @@ def _es_usuario_voluntario(user) -> bool:
 
 def _validar_acceso_segun_modo(user, modo_acceso: str) -> tuple[bool, str | None]:
     """
-    Valida estrictamente que el usuario tenga el rol y registro correspondiente al botón elegido.
+    Valida estrictamente que el usuario tenga el rol y registro correspondiente al modo elegido.
     """
     modo = (modo_acceso or MODO_VOLUNTARIO).strip().upper()
 
@@ -166,7 +182,7 @@ def _validar_acceso_segun_modo(user, modo_acceso: str) -> tuple[bool, str | None
             return True, None
         return (
             False,
-            "No se encontró registro de administración o coordinación para este RUT.",
+            "No se encontró registro de administración o secretaría para este perfil.",
         )
 
     codigo = _obtener_codigo_rol(user)
@@ -216,6 +232,35 @@ def _generar_qr_base64(otp_uri: str) -> str:
     return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
+def _buscar_usuario_gestion_por_nombre(nombre_ingresado: str):
+    """
+    Busca una cuenta de administración o secretaría por nombre genérico o username
+    (sin exigir RUT).
+    """
+    texto = (nombre_ingresado or "").strip()
+    if not texto:
+        return None
+
+    alias = {
+        "administrador": ["administrador", "admin"],
+        "secretaria": ["secretaria", "secretaría"],
+        "secretaría": ["secretaria", "secretaría"],
+    }
+    variantes = alias.get(texto.lower(), [texto])
+
+    filtro_nombre = Q()
+    for v in variantes:
+        filtro_nombre |= Q(username__iexact=v) | Q(first_name__iexact=v)
+
+    filtro_gestion = (
+        Q(is_staff=True)
+        | Q(is_superuser=True)
+        | Q(rol__codigo__in=["ADMIN", "COORDINADOR", "SECRETARIA"])
+    )
+
+    return User.objects.filter(filtro_gestion).filter(filtro_nombre).order_by("id").first()
+
+
 def _buscar_usuario_por_rut(rut_ingresado: str):
     """
     Busca una cuenta por su RUT registrado (aceptando con o sin puntos) o por username igual al RUT.
@@ -244,18 +289,34 @@ def _completar_ingreso(request, user, modo_acceso: str):
         request.session.pop(SESSION_LOGIN_MODE, None)
         return None, motivo_error
 
-    login(request, user)
+    backend_a_usar = getattr(user, "backend", None)
+    if not backend_a_usar:
+        if modo_acceso == MODO_GESTION:
+            backend_a_usar = "accounts.backends.GestionNombreBackend"
+        else:
+            backend_a_usar = settings.AUTHENTICATION_BACKENDS[-1]
+
+    login(request, user, backend=backend_a_usar)
     request.session.set_expiry(TIEMPO_SESION_SEGUNDOS)
     request.session.pop(SESSION_PRE_MFA_USER_ID, None)
     request.session.pop(SESSION_SETUP_MFA_SECRET, None)
     request.session.pop(SESSION_LOGIN_MODE, None)
+    request.session.pop(SESSION_BACKUP_CODES_DISPLAY, None)
 
+    # Descarta mensajes pendientes previos (por ejemplo, al cerrar sesión) para un ingreso limpio
+    list(messages.get_messages(request))
+
+    identificador_log = (
+        (user.first_name or user.get_username())
+        if modo_acceso == MODO_GESTION
+        else (user.rut or user.get_username())
+    )
     registrar_evento(
         request=request,
         accion=AccionAuditoria.LOGIN_EXITOSO,
         modelo_afectado="Usuario",
         objeto_id=user.pk,
-        detalle=f"Ingreso por RUT ({user.rut or user.get_username()}) en modo {modo_acceso}.",
+        detalle=f"Ingreso ({identificador_log}) en modo {modo_acceso}.",
     )
 
     if modo_acceso == MODO_GESTION:
@@ -265,10 +326,17 @@ def _completar_ingreso(request, user, modo_acceso: str):
 
 @require_http_methods(["GET", "POST"])
 def login_view(request):
-    """Autenticación por RUT con control de intentos fallidos, MFA TOTP en gestión y sesión de 30 min."""
+    """
+    Autenticación por RUT para voluntarios y por nombre genérico para administración/secretaría,
+    con control de intentos fallidos, MFA TOTP en gestión y sesión de 30 min.
+    """
     error = None
-    rut_ingresado = ""
-    modo_acceso = (request.POST.get("modo_acceso") or request.GET.get("modo") or MODO_VOLUNTARIO).strip().upper()
+    identificador_ingresado = ""
+    modo_acceso = (
+        request.POST.get("modo_acceso")
+        or request.GET.get("modo")
+        or MODO_VOLUNTARIO
+    ).strip().upper()
     if modo_acceso not in {MODO_VOLUNTARIO, MODO_GESTION}:
         modo_acceso = MODO_VOLUNTARIO
 
@@ -278,14 +346,16 @@ def login_view(request):
         if _es_usuario_voluntario(request.user):
             return redirect("volunteers:mi_portal")
         logout(request)
-        error = "No se encontró un registro válido de voluntario o administrador para este RUT."
+        error = "No se encontró un registro válido de voluntario o perfil de gestión."
 
     if request.method == "POST":
-        rut_ingresado = (request.POST.get("username") or "").strip()
+        identificador_ingresado = (request.POST.get("username") or "").strip()
         password = request.POST.get("password") or ""
         ip_cliente = _obtener_ip_cliente(request)
 
-        bloqueado, segundos_restantes = _obtener_estado_bloqueo(rut_ingresado, ip_cliente)
+        bloqueado, segundos_restantes = _obtener_estado_bloqueo(
+            identificador_ingresado, ip_cliente
+        )
         if bloqueado:
             minutos = max(1, (segundos_restantes + 59) // 60)
             error = f"Has alcanzado el límite de {MAX_INTENTOS_FALLIDOS} intentos fallidos. Intenta nuevamente en {minutos} min."
@@ -293,14 +363,33 @@ def login_view(request):
                 request=request,
                 accion=AccionAuditoria.LOGIN_FALLIDO,
                 modelo_afectado="Usuario",
-                objeto_id=rut_ingresado or "desconocido",
+                objeto_id=identificador_ingresado or "desconocido",
                 detalle=f"Intento bloqueado por fuerza bruta ({segundos_restantes}s restantes).",
             )
         else:
             user = None
-            candidato = _buscar_usuario_por_rut(rut_ingresado)
-            if candidato is not None:
-                user = authenticate(request, username=candidato.get_username(), password=password)
+            if modo_acceso == MODO_GESTION:
+                candidato = _buscar_usuario_gestion_por_nombre(identificador_ingresado)
+                if candidato is not None:
+                    user = authenticate(
+                        request,
+                        username=candidato.get_username(),
+                        password=password,
+                    )
+                    if user is None:
+                        user = authenticate(
+                            request,
+                            username=identificador_ingresado,
+                            password=password,
+                        )
+            else:
+                candidato = _buscar_usuario_por_rut(identificador_ingresado)
+                if candidato is not None:
+                    user = authenticate(
+                        request,
+                        username=candidato.get_username(),
+                        password=password,
+                    )
 
             if user is not None and user.is_active:
                 permitido, motivo_error = _validar_acceso_segun_modo(user, modo_acceso)
@@ -314,7 +403,7 @@ def login_view(request):
                         detalle=f"Intento de acceso denegado en modo {modo_acceso}: {motivo_error}",
                     )
                 else:
-                    _limpiar_intentos_fallidos(rut_ingresado, ip_cliente)
+                    _limpiar_intentos_fallidos(identificador_ingresado, ip_cliente)
                     if _requiere_mfa(user, modo_acceso):
                         request.session[SESSION_PRE_MFA_USER_ID] = user.pk
                         request.session[SESSION_LOGIN_MODE] = modo_acceso
@@ -327,18 +416,23 @@ def login_view(request):
                         return respuesta
                     error = motivo
             else:
-                intentos, ahora_bloqueado, seg_rest = _registrar_intento_fallido(rut_ingresado, ip_cliente)
+                intentos, ahora_bloqueado, seg_rest = _registrar_intento_fallido(
+                    identificador_ingresado, ip_cliente
+                )
                 if ahora_bloqueado:
                     minutos = max(1, (seg_rest + 59) // 60)
                     error = f"Has alcanzado el límite de {MAX_INTENTOS_FALLIDOS} intentos fallidos. Cuenta/IP bloqueada por {minutos} min."
                 else:
                     restantes = MAX_INTENTOS_FALLIDOS - intentos
-                    error = f"RUT o contraseña inválidos. Te quedan {restantes} intento(s) antes del bloqueo temporal."
+                    if modo_acceso == MODO_GESTION:
+                        error = f"Nombre o contraseña inválidos. Te quedan {restantes} intento(s) antes del bloqueo temporal."
+                    else:
+                        error = f"RUT o contraseña inválidos. Te quedan {restantes} intento(s) antes del bloqueo temporal."
                 registrar_evento(
                     request=request,
                     accion=AccionAuditoria.LOGIN_FALLIDO,
                     modelo_afectado="Usuario",
-                    objeto_id=rut_ingresado or "desconocido",
+                    objeto_id=identificador_ingresado or "desconocido",
                     detalle=f"Intento de inicio de sesión fallido (#{intentos}/{MAX_INTENTOS_FALLIDOS}).",
                 )
 
@@ -347,7 +441,7 @@ def login_view(request):
         "accounts/login.html",
         {
             "error": error,
-            "username": rut_ingresado,
+            "username": identificador_ingresado,
             "modo_acceso": modo_acceso,
         },
     )
@@ -356,8 +450,8 @@ def login_view(request):
 @require_http_methods(["GET", "POST"])
 def mfa_setup_view(request):
     """
-    Permite vincular el dispositivo autenticador mediante QR una única vez
-    y entrega 8 códigos de respaldo de un solo uso cuando el usuario aún no tiene secreto MFA.
+    Permite vincular el dispositivo autenticador mediante QR una única vez,
+    genera 8 códigos de respaldo y completa el ingreso de forma continua al validar el código.
     """
     user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
     modo_acceso = request.session.get(SESSION_LOGIN_MODE) or MODO_VOLUNTARIO
@@ -376,22 +470,14 @@ def mfa_setup_view(request):
         return render(
             request,
             "accounts/login.html",
-            {"error": motivo_error, "username": user.rut or user.get_username(), "modo_acceso": modo_acceso},
+            {
+                "error": motivo_error,
+                "username": user.first_name or user.get_username(),
+                "modo_acceso": modo_acceso,
+            },
         )
 
-    codigos_mostrados = request.session.get(SESSION_BACKUP_CODES_DISPLAY)
-    if codigos_mostrados and request.method == "POST" and request.POST.get("confirmar_respaldo") == "1":
-        request.session.pop(SESSION_BACKUP_CODES_DISPLAY, None)
-        respuesta, motivo = _completar_ingreso(request, user, modo_acceso)
-        if respuesta is not None:
-            return respuesta
-        return render(
-            request,
-            "accounts/login.html",
-            {"error": motivo, "username": user.rut or user.get_username(), "modo_acceso": modo_acceso},
-        )
-
-    if getattr(user, "mfa_secreto_cifrado", "") and not codigos_mostrados:
+    if getattr(user, "mfa_secreto_cifrado", ""):
         request.session.pop(SESSION_SETUP_MFA_SECRET, None)
         return redirect("accounts:mfa_verify")
 
@@ -402,13 +488,13 @@ def mfa_setup_view(request):
 
     totp = pyotp.TOTP(secret)
     otp_uri = totp.provisioning_uri(
-        name=user.email or user.rut or user.get_username(),
+        name=user.email or user.first_name or user.get_username(),
         issuer_name="PRO-12 Comunidad",
     )
     qr_base64 = _generar_qr_base64(otp_uri)
     error = None
 
-    if request.method == "POST" and not codigos_mostrados:
+    if request.method == "POST":
         codigo = (request.POST.get("codigo") or "").strip().replace(" ", "")
         if totp.verify(codigo, valid_window=1):
             user.mfa_secreto_cifrado = cifrar_texto(secret)
@@ -417,18 +503,22 @@ def mfa_setup_view(request):
 
             codigos_respaldo = _generar_codigos_respaldo(8)
             _guardar_codigos_respaldo_en_usuario(user, codigos_respaldo)
-            request.session[SESSION_BACKUP_CODES_DISPLAY] = codigos_respaldo
             request.session.pop(SESSION_SETUP_MFA_SECRET, None)
+            request.session.pop(SESSION_BACKUP_CODES_DISPLAY, None)
 
+            etiqueta_usuario = user.first_name or user.get_username()
             registrar_evento(
                 request=request,
                 accion=AccionAuditoria.MFA_VERIFICADO,
                 modelo_afectado="Usuario",
                 objeto_id=user.pk,
-                detalle=f"Vinculación inicial MFA y 8 códigos de respaldo generados para {user.rut or user.get_username()}.",
+                detalle=f"Vinculación inicial MFA y 8 códigos de respaldo generados para {etiqueta_usuario}.",
             )
-            messages.success(request, "Autenticación en dos pasos (MFA) vinculada. Guarda tus 8 códigos de respaldo.")
-            codigos_mostrados = codigos_respaldo
+
+            respuesta, motivo = _completar_ingreso(request, user, modo_acceso)
+            if respuesta is not None:
+                return respuesta
+            error = motivo
         else:
             error = "El código de 6 dígitos no coincide. Verifica la hora de tu celular e inténtalo de nuevo."
 
@@ -439,7 +529,6 @@ def mfa_setup_view(request):
             "qr_base64": qr_base64,
             "secret": secret,
             "error": error,
-            "codigos_respaldo": codigos_mostrados,
         },
     )
 
@@ -463,7 +552,11 @@ def mfa_verify_view(request):
         return render(
             request,
             "accounts/login.html",
-            {"error": motivo_error, "username": user.rut or user.get_username(), "modo_acceso": modo_acceso},
+            {
+                "error": motivo_error,
+                "username": user.first_name or user.get_username(),
+                "modo_acceso": modo_acceso,
+            },
         )
 
     if not getattr(user, "mfa_secreto_cifrado", ""):
@@ -476,13 +569,18 @@ def mfa_verify_view(request):
         codigo = (request.POST.get("codigo") or "").strip().replace(" ", "")
         totp = pyotp.TOTP(secret)
         valido_totp = totp.verify(codigo, valid_window=1)
-        valido_respaldo = False if valido_totp else _consumir_codigo_respaldo_si_valido(user, codigo)
+        valido_respaldo = (
+            False
+            if valido_totp
+            else _consumir_codigo_respaldo_si_valido(user, codigo)
+        )
 
         if valido_totp or valido_respaldo:
+            etiqueta_usuario = user.first_name or user.get_username()
             detalle_mfa = (
-                f"Verificación MFA TOTP exitosa para {user.rut or user.get_username()}."
+                f"Verificación MFA TOTP exitosa para {etiqueta_usuario}."
                 if valido_totp
-                else f"Verificación MFA mediante código de respaldo de un solo uso para {user.rut or user.get_username()}."
+                else f"Verificación MFA mediante código de respaldo de un solo uso para {etiqueta_usuario}."
             )
             registrar_evento(
                 request=request,
@@ -504,5 +602,4 @@ def mfa_verify_view(request):
 @require_http_methods(["POST"])
 def logout_view(request):
     logout(request)
-    messages.info(request, "Has cerrado sesión correctamente.")
     return redirect("accounts:login")

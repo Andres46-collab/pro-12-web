@@ -6,12 +6,17 @@ from django import forms
 
 
 class LoginForm(forms.Form):
+    modo_acceso = forms.ChoiceField(
+        choices=[("VOLUNTARIO", "Voluntario"), ("GESTION", "Gestión")],
+        required=False,
+        initial="VOLUNTARIO",
+    )
     username = forms.CharField(
-        label="Usuario o RUT",
+        label="RUT o Nombre",
         max_length=150,
         widget=forms.TextInput(
             attrs={
-                "placeholder": "Ingresa tu usuario o RUT",
+                "placeholder": "Ingresa tu RUT o nombre de perfil",
                 "autocomplete": "username",
             }
         ),

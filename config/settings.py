@@ -7,6 +7,7 @@ import base64
 import hashlib
 import os
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -30,7 +31,7 @@ _cargar_archivo_env(BASE_DIR / ".env")
 SECRET_KEY = os.getenv(
     "DJANGO_SECRET_KEY",
     "django-insecure-pro12-dev-key-cambiar-en-produccion",
-)
+).strip()
 
 DEBUG = os.getenv("DJANGO_DEBUG", "True").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -91,15 +92,29 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 _db_name = os.getenv("DB_NAME", "").strip()
+_database_url = os.getenv("DATABASE_URL", "").strip()
+
 if _db_name:
     DATABASES = {
         "default": {
-            "ENGINE": os.getenv("DB_ENGINE", "django.db.backends.postgresql"),
+            "ENGINE": os.getenv("DB_ENGINE", "django.db.backends.postgresql").strip(),
             "NAME": _db_name,
-            "USER": os.getenv("DB_USER", "postgres"),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "5432"),
+            "USER": os.getenv("DB_USER", "postgres").strip(),
+            "PASSWORD": os.getenv("DB_PASSWORD", "").strip(),
+            "HOST": os.getenv("DB_HOST", "localhost").strip(),
+            "PORT": os.getenv("DB_PORT", "5432").strip(),
+        }
+    }
+elif _database_url:
+    _parsed_db = urlparse(_database_url)
+    DATABASES = {
+        "default": {
+            "ENGINE": os.getenv("DB_ENGINE", "django.db.backends.postgresql").strip(),
+            "NAME": unquote((_parsed_db.path or "").lstrip("/")),
+            "USER": unquote(_parsed_db.username or ""),
+            "PASSWORD": unquote(_parsed_db.password or ""),
+            "HOST": _parsed_db.hostname or "localhost",
+            "PORT": str(_parsed_db.port or 5432),
         }
     }
 else:
@@ -118,6 +133,11 @@ CACHES = {
 }
 
 AUTH_USER_MODEL = "accounts.Usuario"
+
+AUTHENTICATION_BACKENDS = [
+    "accounts.backends.GestionNombreBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -176,23 +196,23 @@ else:
 FERNET_KEY = FERNET_SECRET_KEY
 
 # Auditoría en MongoDB Atlas
-MONGODB_URI = os.getenv("MONGODB_URI", "")
-MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "pro12_auditoria")
-MONGODB_COLLECTION = os.getenv("MONGODB_COLLECTION", "audit_logs")
+MONGODB_URI = os.getenv("MONGODB_URI", "").strip()
+MONGODB_DB_NAME = os.getenv("MONGODB_DB_NAME", "pro12_auditoria").strip()
+MONGODB_COLLECTION = os.getenv("MONGODB_COLLECTION", "audit_logs").strip()
 
 # Google Maps API (opcional; si está vacío usa cálculo geodésico por comuna)
-GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
+GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
 
 # Correo transaccional
 EMAIL_BACKEND = os.getenv(
     "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-)
-DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "notificaciones@pro12.cl")
-BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+).strip()
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "notificaciones@pro12.cl").strip()
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
 
 # Almacenamiento S3 / R2
-AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "")
-AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "")
-AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME", "")
-AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME", "us-east-1")
-AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL", "")
+AWS_ACCESS_KEY_ID = os.getenv("AWS_ACCESS_KEY_ID", "").strip()
+AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "").strip()
+AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME", "").strip()
+AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME", "us-east-1").strip()
+AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL", "").strip()

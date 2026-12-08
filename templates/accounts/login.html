@@ -20,7 +20,9 @@
       --danger-text: #991b1b;
     }
 
-    * {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
     }
 
@@ -153,6 +155,12 @@
       color: var(--text);
     }
 
+    .field-help {
+      margin-top: 5px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
     .submit-btn {
       width: 100%;
       padding: 12px 16px;
@@ -191,7 +199,13 @@
   <main class="container">
     <div class="card">
       <h1>Iniciar Sesión</h1>
-      <p class="subtitle">Selecciona tu tipo de acceso e ingresa el RUT registrado en tu cuenta.</p>
+      <p class="subtitle" id="subtitulo-login">
+        {% if modo_acceso == 'GESTION' %}
+          Selecciona tu tipo de acceso e ingresa el nombre de tu perfil (Administrador o Secretaria).
+        {% else %}
+          Selecciona tu tipo de acceso e ingresa el RUT registrado en tu cuenta.
+        {% endif %}
+      </p>
 
       <div class="role-selector" role="group" aria-label="Tipo de acceso">
         <button
@@ -221,15 +235,25 @@
         <input type="hidden" name="modo_acceso" id="id_modo_acceso" value="{{ modo_acceso|default:'VOLUNTARIO' }}">
 
         <div class="field">
-          <label for="id_username">RUT</label>
+          <label for="id_username" id="label-identificador">
+            {% if modo_acceso == 'GESTION' %}Nombre de perfil{% else %}RUT{% endif %}
+          </label>
           <input
             type="text"
             id="id_username"
             name="username"
             value="{{ username|default:'' }}"
-            placeholder="Ej. 19541738-5"
+            placeholder="{% if modo_acceso == 'GESTION' %}Ej. Administrador o Secretaria{% else %}Ej. 19541738-5{% endif %}"
+            autocomplete="username"
             required
           >
+          <div class="field-help" id="ayuda-identificador">
+            {% if modo_acceso == 'GESTION' %}
+              Escribe el nombre genérico del perfil (por ejemplo: Administrador o Secretaria).
+            {% else %}
+              Escribe tu RUT con guion y dígito verificador.
+            {% endif %}
+          </div>
         </div>
 
         <div class="field">
@@ -264,17 +288,33 @@
       const btnVol = document.getElementById("btn-modo-voluntario");
       const btnGes = document.getElementById("btn-modo-gestion");
       const btnSubmit = document.getElementById("btn-submit-login");
+      const labelId = document.getElementById("label-identificador");
+      const inputUser = document.getElementById("id_username");
+      const ayudaId = document.getElementById("ayuda-identificador");
+      const subtitulo = document.getElementById("subtitulo-login");
 
       inputModo.value = modo;
+      inputUser.value = "";
+
       if (modo === "GESTION") {
         btnGes.classList.add("active");
         btnVol.classList.remove("active");
         btnSubmit.textContent = "Ingresar como Administración / Coordinación";
+        labelId.textContent = "Nombre de perfil";
+        inputUser.placeholder = "Ej. Administrador o Secretaria";
+        ayudaId.textContent = "Escribe el nombre genérico del perfil (por ejemplo: Administrador o Secretaria).";
+        subtitulo.textContent = "Selecciona tu tipo de acceso e ingresa el nombre de tu perfil (Administrador o Secretaria).";
       } else {
         btnVol.classList.add("active");
         btnGes.classList.remove("active");
         btnSubmit.textContent = "Ingresar como Voluntario";
+        labelId.textContent = "RUT";
+        inputUser.placeholder = "Ej. 19541738-5";
+        ayudaId.textContent = "Escribe tu RUT con guion y dígito verificador.";
+        subtitulo.textContent = "Selecciona tu tipo de acceso e ingresa el RUT registrado en tu cuenta.";
       }
+
+      inputUser.focus();
     }
   </script>
 </body>
