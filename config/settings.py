@@ -25,15 +25,32 @@ def _cargar_archivo_env(ruta_env: Path) -> None:
 
 _cargar_archivo_env(BASE_DIR / ".env")
 
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-pro12-dev-key-cambiar-en-produccion",
+SECRET_KEY = (
+    os.environ.get("SECRET_KEY")
+    or os.getenv("DJANGO_SECRET_KEY")
+    or "django-insecure-pro12-dev-key-cambiar-en-produccion"
 )
 
-DEBUG = os.getenv("DJANGO_DEBUG", "True").strip().lower() in {"1", "true", "yes", "on"}
+_debug_raw = os.environ.get("DEBUG") or os.getenv("DJANGO_DEBUG") or "True"
+DEBUG = _debug_raw.strip().lower() in {"1", "true", "yes", "on"}
 
-_allowed_hosts_raw = os.getenv("DJANGO_ALLOWED_HOSTS", "127.0.0.1,localhost")
-ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_raw.split(",") if h.strip()]
+_hosts_env = os.environ.get("ALLOWED_HOSTS") or os.environ.get("DJANGO_ALLOWED_HOSTS") or ""
+ALLOWED_HOSTS = [h.strip() for h in _hosts_env.split(",") if h.strip()]
+for _host in ("localhost", "127.0.0.1", ".onrender.com", ".trycloudflare.com"):
+    if _host not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append(_host)
+
+_origins_env = os.environ.get("CSRF_TRUSTED_ORIGINS", "")
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in _origins_env.split(",") if o.strip()]
+for _origin in (
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "https://pro-12-web-1.onrender.com",
+    "https://*.onrender.com",
+    "https://*.trycloudflare.com",
+):
+    if _origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_origin)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -48,13 +65,9 @@ INSTALLED_APPS = [
     "missions",
 ]
 
-import os
-
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    
-    "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -62,23 +75,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "core.middleware.InactividadSesionMiddleware",
-]
-
-STATIC_URL = "/static/"
-STATIC_ROOT = BASE_DIR / "staticfiles"
-
-SECRET_KEY = os.environ.get("SECRET_KEY", "cambia-esta-clave-en-produccion")
-
-ALLOWED_HOSTS = [
-    host.strip()
-    for host in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
-    if host.strip()
-]
-
-CSRF_TRUSTED_ORIGINS = [
-    origin.strip()
-    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000").split(",")
-    if origin.strip()
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -198,5 +194,3 @@ AWS_SECRET_ACCESS_KEY = os.getenv("AWS_SECRET_ACCESS_KEY", "")
 AWS_STORAGE_BUCKET_NAME = os.getenv("AWS_STORAGE_BUCKET_NAME", "")
 AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME", "us-east-1")
 AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL", "")
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".trycloudflare.com"]
-CSRF_TRUSTED_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000", "https://*.trycloudflare.com"]
