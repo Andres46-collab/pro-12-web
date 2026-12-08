@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Solicitar Ayuda — PRO-12</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --navy: #0f294a;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .topbar {
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 14px 22px;
+    }
+
+    .topbar-inner {
+      max-width: 920px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--navy);
+      text-decoration: none;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
+    }
+
+    .btn-outline {
+      background: var(--surface);
+      color: var(--navy);
+      border-color: var(--border);
+    }
+
+    .container {
+      max-width: 780px;
+      margin: 28px auto 48px;
+      padding: 0 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 8px 24px rgba(15, 41, 74, 0.06);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      color: var(--navy);
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+    }
+
+    .alert-ok {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-left: 5px solid var(--primary);
+      color: var(--navy);
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+
+    .alert-err {
+      background: #fee2e2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--navy);
+      font-size: 14px;
+    }
+
+    input[type="text"], input[type="email"], select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      font-family: inherit;
+      background: #ffffff;
+      color: var(--text);
+    }
+
+    textarea {
+      min-height: 110px;
+      resize: vertical;
+    }
+
+    .captcha-box {
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .captcha-check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    .captcha-check input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .captcha-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      background: #ffffff;
+      border: 1px solid #93c5fd;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .hp-field {
+      position: absolute;
+      left: -9999px;
+      opacity: 0;
+      height: 0;
+      overflow: hidden;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'core:home' %}">PRO-12</a>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a class="btn btn-outline" href="{% url 'core:home' %}">Volver a Inicio</a>
+        <a class="btn btn-primary" href="{% url 'accounts:login' %}">Iniciar Sesión</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card">
+      <h1>Solicitar Ayuda Comunitaria</h1>
+      <p class="subtitle">
+        Completa el formulario con tu ubicación y el tipo de apoyo requerido para que el equipo de coordinación revise tu solicitud.
+      </p>
+
+      {% if enviada %}
+        <div class="alert-ok">
+          Tu solicitud de ayuda fue enviada correctamente. Quedó registrada en estado nueva para revisión del equipo gestor.
+        </div>
+      {% endif %}
+
+      {% if error %}
+        <div class="alert-err">{{ error }}</div>
+      {% endif %}
+
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="form_ts" value="{{ form_ts }}">
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="id_sitio_web">Sitio web</label>
+          <input type="text" id="id_sitio_web" name="sitio_web" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="field">
+          <label for="id_nombre_solicitante">Nombre completo o entidad solicitante *</label>
+          <input type="text" id="id_nombre_solicitante" name="nombre_solicitante" value="{{ form_data.nombre_solicitante|default:'' }}" required>
+        </div>
+
+        <div class="field">
+          <label for="id_telefono">Teléfono de contacto *</label>
+          <input type="text" id="id_telefono" name="telefono" placeholder="Ej. +56 9 1234 5678" value="{{ form_data.telefono|default:'' }}" required>
+        </div>
+
+        <div class="field">
+          <label for="id_correo">Correo electrónico</label>
+          <input type="email" id="id_correo" name="correo" value="{{ form_data.correo|default:'' }}">
+        </div>
+
+        <div class="field">
+          <label for="id_comuna">Comuna *</label>
+          <select id="id_comuna" name="comuna" required>
+            <option value="">Selecciona una comuna</option>
+            {% for codigo, etiqueta in comunas %}
+              <option value="{{ codigo }}" {% if form_data.comuna == codigo %}selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="id_direccion_o_sector">Dirección o sector *</label>
+          <input type="text" id="id_direccion_o_sector" name="direccion_o_sector" placeholder="Calle, pasaje, villa o referencia" value="{{ form_data.direccion_o_sector|default:'' }}" required>
+        </div>
+
+        <div class="field">
+          <label for="id_tipo_ayuda">Tipo de ayuda *</label>
+          <input type="text" id="id_tipo_ayuda" name="tipo_ayuda" placeholder="Ej. Agua, abrigo, alimentos, primeros auxilios, despeje" value="{{ form_data.tipo_ayuda|default:'' }}" required>
+        </div>
+
+        <div class="field">
+          <label for="id_detalle">Detalle de la situación o necesidad *</label>
+          <textarea id="id_detalle" name="detalle" placeholder="Describe brevemente qué ocurrió, cuántas personas requieren apoyo o qué se necesita." required>{{ form_data.detalle|default:'' }}</textarea>
+        </div>
+
+        <div class="captcha-box">
+          <label class="captcha-check" for="id_no_soy_robot_ayuda">
+            <input type="checkbox" id="id_no_soy_robot_ayuda" name="no_soy_robot" required>
+            <span>No soy un robot</span>
+          </label>
+          <span class="captcha-tag">Verificación anti-bot</span>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">Enviar Solicitud de Ayuda</button>
+          <a class="btn btn-outline" href="{% url 'core:home' %}">Cancelar</a>
+        </div>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

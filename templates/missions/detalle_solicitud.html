@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Solicitud #{{ solicitud.pk }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Solicitud de Ayuda #{{ solicitud.pk }}</h1>
+      <p class="page-subtitle">{{ solicitud.nombre_solicitante }} · {{ solicitud.comuna }} · Estado: <strong>{{ solicitud.get_estado_display }}</strong></p>
+    </div>
+    <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Volver a Operativos y Solicitudes</a>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Detalle de la Solicitud</h2>
+    <div class="meta-grid">
+      <div class="meta-item">
+        <div class="meta-label">Solicitante</div>
+        <div class="meta-value">{{ solicitud.nombre_solicitante }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Teléfono</div>
+        <div class="meta-value">{{ solicitud.telefono }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Correo electrónico</div>
+        <div class="meta-value">{{ solicitud.correo|default:"No registrado" }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Comuna y Sector</div>
+        <div class="meta-value">{{ solicitud.comuna }} · {{ solicitud.direccion_o_sector }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Tipo de ayuda</div>
+        <div class="meta-value">{{ solicitud.tipo_ayuda }}</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Estado</div>
+        <div class="meta-value"><span class="pill">{{ solicitud.get_estado_display }}</span></div>
+      </div>
+    </div>
+
+    <div style="margin-top: 14px;">
+      <div class="meta-label">Descripción / Detalle</div>
+      <p style="margin: 6px 0 0;">{{ solicitud.detalle }}</p>
+    </div>
+
+    {% if solicitud.motivo_respuesta %}
+      <div style="margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0;">
+        <div class="meta-label">Resolución / Respuesta registrada</div>
+        <p style="margin: 6px 0 0;">{{ solicitud.motivo_respuesta }}</p>
+        <p class="page-subtitle" style="margin-top: 4px;">
+          Correo enviado: <strong>{% if solicitud.respuesta_enviada %}Sí{% else %}No{% endif %}</strong>
+          {% if solicitud.resuelta_por %} · Gestionado por: <strong>{{ solicitud.resuelta_por.get_username }}</strong>{% endif %}
+        </p>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">1. Aceptar Solicitud y Levantar Operativo</h2>
+    <p class="page-subtitle" style="margin-bottom: 14px;">
+      Crea un operativo a partir de esta solicitud para convocar voluntarios habilitados.
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion_decision" value="ACEPTAR_OPERATIVO">
+
+      <div class="meta-grid" style="margin-bottom: 14px;">
+        <div class="meta-item">
+          <label for="id_titulo_operativo">Título del operativo</label>
+          <input type="text" id="id_titulo_operativo" name="titulo_operativo" value="{{ solicitud.tipo_ayuda }} · {{ solicitud.comuna }}" required>
+        </div>
+
+        <div class="meta-item">
+          <label for="id_tipo_operativo">Tipo de operativo</label>
+          <select id="id_tipo_operativo" name="tipo_operativo">
+            {% for codigo, etiqueta in tipos_operativo %}
+              <option value="{{ codigo }}" {% if codigo == "APOYO_COMUNITARIO" %}selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="meta-item">
+          <label for="id_cupo_voluntarios">Cupo de voluntarios</label>
+          <input type="number" id="id_cupo_voluntarios" name="cupo_voluntarios" min="1" value="10" required>
+        </div>
+
+        <div class="meta-item">
+          <label for="id_radio_maximo_km">Radio máximo (km)</label>
+          <input type="number" id="id_radio_maximo_km" name="radio_maximo_km" min="1" value="15" required>
+        </div>
+      </div>
+
+      <div class="meta-item" style="margin-bottom: 14px;">
+        <label for="id_descripcion_operativo">Descripción operativa</label>
+        <textarea id="id_descripcion_operativo" name="descripcion_operativo" rows="3">Solicitud de {{ solicitud.nombre_solicitante }} (Tel: {{ solicitud.telefono }}). Tipo: {{ solicitud.tipo_ayuda }}. Detalle: {{ solicitud.detalle }}</textarea>
+      </div>
+
+      <button type="submit" class="btn-emerald">Aceptar y Levantar Operativo</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">2. Rechazar Solicitud y Responder al Correo</h2>
+    <p class="page-subtitle" style="margin-bottom: 14px;">
+      Si no podemos efectuar la ayuda o está fuera de nuestro alcance, envía una respuesta al correo del solicitante
+      (<strong>{{ solicitud.correo|default:"sin correo registrado" }}</strong>) y marca la solicitud como descartada.
+    </p>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion_decision" value="RECHAZAR_SOLICITUD">
+
+      <div class="meta-item" style="margin-bottom: 14px;">
+        <label for="id_mensaje_rechazo">Mensaje de respuesta al solicitante</label>
+        <textarea id="id_mensaje_rechazo" name="mensaje_rechazo" rows="4" required>{{ respuesta_por_defecto }}</textarea>
+      </div>
+
+      <button type="submit" class="btn-rose">Rechazar y Enviar Respuesta por Correo</button>
+    </form>
+  </div>
+{% endblock %}

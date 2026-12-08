@@ -3,6 +3,54 @@
 {% block title %}PRO-12 · {{ voluntario.nombre_completo }}{% endblock %}
 
 {% block content %}
+  <style>
+    .schedule-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .day-row {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .day-row.active {
+      border-color: #1d4ed8;
+      background: #f8fbff;
+    }
+    .day-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .day-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .slots-list {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .slot-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+  </style>
+
   <div class="page-header">
     <div>
       <h1 class="page-title">{{ voluntario.nombre_completo }}</h1>
@@ -13,7 +61,16 @@
         <a class="btn btn-secondary" href="{% url 'volunteers:editar' voluntario.pk %}">Editar ficha</a>
       {% endif %}
       <a class="btn btn-orange" href="{% url 'volunteers:subir_documento' voluntario.pk %}">+ Subir documento</a>
-      <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Volver al listado</a>
+      {% if es_admin %}
+        <form method="post" action="{% url 'volunteers:eliminar' voluntario.pk %}" style="display: inline;"
+              onsubmit="return confirm('¿Deseas eliminar o dar de baja a {{ voluntario.nombre_completo }}?');">
+          {% csrf_token %}
+          <button type="submit" class="btn-rose">Borrar</button>
+        </form>
+      {% endif %}
+      {% if es_gestor %}
+        <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Volver al listado</a>
+      {% endif %}
     </div>
   </div>
 
@@ -29,6 +86,10 @@
         <div class="meta-value">
           {% if voluntario.disponible_para_convocatoria %}Disponible{% else %}No disponible{% endif %}
         </div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Planilla Horaria Declarada</div>
+        <div class="meta-value">{{ voluntario.disponibilidad_legible }}</div>
       </div>
       <div class="meta-item">
         <div class="meta-label">Condición Documental</div>
@@ -63,6 +124,31 @@
         </div>
       {% endif %}
     </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Planilla Semanal de Disponibilidad Horaria</h2>
+    <p class="page-subtitle" style="margin-bottom: 14px;">
+      Activa los días en los que puedes participar y agrega uno o más bloques horarios por cada día.
+    </p>
+    <form method="post" action="{% url 'volunteers:actualizar_disponibilidad' voluntario.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="disponibilidad_planilla_json" id="id_detalle_planilla_json" value="{{ planilla_json_inicial|escape }}">
+
+      <div class="schedule-grid" id="detalle-planilla-container"></div>
+
+      <div class="action-row" style="margin-bottom: 14px;">
+        <input
+          type="checkbox"
+          id="id_disp_conv"
+          name="disponible_para_convocatoria"
+          {% if voluntario.disponible_para_convocatoria %}checked{% endif %}
+        >
+        <label for="id_disp_conv" style="margin: 0;">Disponible actualmente para convocatorias</label>
+      </div>
+
+      <button type="submit" class="btn-emerald">Guardar Planilla de Disponibilidad</button>
+    </form>
   </div>
 
   <div class="card">
@@ -110,4 +196,150 @@
       {% endfor %}
     </ul>
   </div>
+
+  <script>
+    const DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+    const hiddenDetalle = document.getElementById("id_detalle_planilla_json");
+    let estadoDetalle = {};
+
+    try {
+      const parsed = JSON.parse(hiddenDetalle.value || "{}");
+      if (parsed && typeof parsed === "object") {
+        estadoDetalle = parsed;
+      }
+    } catch (e) {
+      estadoDetalle = {};
+    }
+
+    function sincronizarDetalleJSON() {
+      hiddenDetalle.value = JSON.stringify(estadoDetalle);
+    }
+
+    function renderPlanillaDetalle() {
+      const container = document.getElementById("detalle-planilla-container");
+      container.innerHTML = "";
+
+      DIAS_SEMANA.forEach((dia) => {
+        const bloques = Array.isArray(estadoDetalle[dia]) ? estadoDetalle[dia] : [];
+        const activo = bloques.length > 0;
+
+        const row = document.createElement("div");
+        row.className = "day-row" + (activo ? " active" : "");
+
+        const header = document.createElement("div");
+        header.className = "day-header";
+
+        const label = document.createElement("label");
+        label.className = "day-toggle";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = activo;
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) {
+            estadoDetalle[dia] = [{ inicio: "09:00", fin: "18:00" }];
+          } else {
+            delete estadoDetalle[dia];
+          }
+          sincronizarDetalleJSON();
+          renderPlanillaDetalle();
+        });
+
+        const spanDia = document.createElement("span");
+        spanDia.textContent = dia;
+        label.appendChild(checkbox);
+        label.appendChild(spanDia);
+        header.appendChild(label);
+
+        if (activo) {
+          const btnAdd = document.createElement("button");
+          btnAdd.type = "button";
+          btnAdd.className = "btn btn-secondary";
+          btnAdd.textContent = "+ Agregar otro horario";
+          btnAdd.addEventListener("click", () => {
+            estadoDetalle[dia].push({ inicio: "15:00", fin: "20:00" });
+            sincronizarDetalleJSON();
+            renderPlanillaDetalle();
+          });
+          header.appendChild(btnAdd);
+        } else {
+          const status = document.createElement("span");
+          status.className = "page-subtitle";
+          status.style.margin = "0";
+          status.textContent = "No disponible";
+          header.appendChild(status);
+        }
+
+        row.appendChild(header);
+
+        if (activo) {
+          const slotsList = document.createElement("div");
+          slotsList.className = "slots-list";
+
+          bloques.forEach((bloque, idx) => {
+            const slotItem = document.createElement("div");
+            slotItem.className = "slot-item";
+
+            const txtDesde = document.createElement("span");
+            txtDesde.textContent = "Desde:";
+
+            const inputInicio = document.createElement("input");
+            inputInicio.type = "time";
+            inputInicio.value = bloque.inicio || "";
+            inputInicio.required = true;
+            inputInicio.addEventListener("change", () => {
+              estadoDetalle[dia][idx].inicio = inputInicio.value;
+              sincronizarDetalleJSON();
+            });
+
+            const txtHasta = document.createElement("span");
+            txtHasta.textContent = "Hasta:";
+
+            const inputFin = document.createElement("input");
+            inputFin.type = "time";
+            inputFin.value = bloque.fin || "";
+            inputFin.required = true;
+            inputFin.addEventListener("change", () => {
+              estadoDetalle[dia][idx].fin = inputFin.value;
+              sincronizarDetalleJSON();
+            });
+
+            slotItem.appendChild(txtDesde);
+            slotItem.appendChild(inputInicio);
+            slotItem.appendChild(txtHasta);
+            slotItem.appendChild(inputFin);
+
+            if (bloques.length > 1) {
+              const btnDel = document.createElement("button");
+              btnDel.type = "button";
+              btnDel.className = "btn-rose";
+              btnDel.textContent = "Quitar";
+              btnDel.addEventListener("click", () => {
+                estadoDetalle[dia].splice(idx, 1);
+                if (estadoDetalle[dia].length === 0) {
+                  delete estadoDetalle[dia];
+                }
+                sincronizarDetalleJSON();
+                renderPlanillaDetalle();
+              });
+              slotItem.appendChild(btnDel);
+            }
+
+            slotsList.appendChild(slotItem);
+          });
+
+          row.appendChild(slotsList);
+        }
+
+        container.appendChild(row);
+      });
+
+      sincronizarDetalleJSON();
+    }
+
+    renderPlanillaDetalle();
+  </script>
 {% endblock %}
+```[cite: 4]
+
+Con este ya completamos los **5 archivos**. ¿Te funcionó todo bien al probarlo o apareció algún error?

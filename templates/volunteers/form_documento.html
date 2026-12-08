@@ -21,4 +21,22 @@
       </div>
     </form>
   </div>
+
+  <script>
+    function toggleFormDocOtro() {
+      const sel = document.getElementById("id_tipo_documento_seleccion");
+      const inputOtro = document.getElementById("id_tipo_otro_especificado");
+      if (!sel || !inputOtro) return;
+      const pOtro = inputOtro.closest("p");
+      if (sel.value === "OTRO") {
+        if (pOtro) pOtro.style.display = "block";
+        inputOtro.required = true;
+      } else {
+        if (pOtro) pOtro.style.display = "none";
+        inputOtro.required = false;
+      }
+    }
+    document.addEventListener("DOMContentLoaded", toggleFormDocOtro);
+    toggleFormDocOtro();
+  </script>
 {% endblock %}

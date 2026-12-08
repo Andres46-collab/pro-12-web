@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PRO-12 — Coordinación de Voluntariado y Respuesta a Emergencias</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --navy: #0f294a;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --sky: #0284c7;
+      --accent: #d97706;
+      --accent-soft: #fef3c7;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.58;
+    }
+
+    .topbar {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid #e2e8f0;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 14px 22px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--navy);
+      text-decoration: none;
+      letter-spacing: 0.4px;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--primary), var(--sky));
+      display: inline-block;
+    }
+
+    .nav-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 18px;
+      font-size: 14px;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-weight: 600;
+      transition: color 0.2s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--primary);
+    }
+
+    .header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
+      box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.06);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: var(--accent-soft);
+      color: #92400e;
+      border-color: #fcd34d;
+    }
+
+    .btn-secondary:hover {
+      background: #fde68a;
+    }
+
+    .btn-outline {
+      background: var(--surface);
+      color: var(--navy);
+      border-color: var(--border);
+    }
+
+    .btn-outline:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .hero-outline {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.35);
+    }
+
+    .hero-outline:hover {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: #ffffff;
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 30px 22px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, #0f294a 0%, #1d4ed8 62%, #0284c7 100%);
+      color: #ffffff;
+      border-radius: 18px;
+      padding: 44px 36px;
+      box-shadow: 0 14px 32px rgba(15, 41, 74, 0.18);
+    }
+
+    .hero-tag {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.16);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+
+    .hero h1 {
+      margin: 0 0 12px;
+      font-size: 34px;
+      line-height: 1.18;
+      letter-spacing: -0.3px;
+    }
+
+    .hero p {
+      margin: 0 0 24px;
+      max-width: 740px;
+      color: #e0f2fe;
+      font-size: 16px;
+    }
+
+    .hero-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .mv-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 20px;
+      margin-top: 26px;
+    }
+
+    .mv-card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-top: 4px solid var(--primary);
+      border-radius: 14px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    .mv-card.vision {
+      border-top-color: var(--sky);
+    }
+
+    .mv-card h2 {
+      margin: 0 0 10px;
+      font-size: 20px;
+      color: var(--navy);
+    }
+
+    .mv-card.vision h2 {
+      color: var(--primary-dark);
+    }
+
+    .mv-card p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .section {
+      margin-top: 42px;
+    }
+
+    .section h2 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      color: var(--navy);
+    }
+
+    .section-subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid var(--primary);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+
+    .metric-value {
+      font-size: 30px;
+      font-weight: 800;
+      color: var(--primary-dark);
+      line-height: 1.1;
+    }
+
+    .metric-label {
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 6px;
+      font-weight: 500;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(295px, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .badge {
+      display: inline-block;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 18px;
+      color: var(--navy);
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+    }
+
+    .meta {
+      font-size: 13px;
+      color: var(--primary);
+      font-weight: 600;
+      margin-bottom: 10px;
+    }
+
+    .empty-state {
+      background: var(--surface);
+      border: 1px dashed #93c5fd;
+      border-radius: 12px;
+      padding: 24px;
+      color: var(--muted);
+    }
+
+    .request-box {
+      background: linear-gradient(135deg, #ffffff 0%, #eff6ff 100%);
+      border: 1px solid #bfdbfe;
+      border-left: 5px solid var(--primary);
+      border-radius: 14px;
+      padding: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+    }
+
+    footer {
+      margin-top: 52px;
+      padding: 24px 22px;
+      border-top: 1px solid #e2e8f0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'core:home' %}">
+        <span class="brand-dot"></span>
+        PRO-12
+      </a>
+      <nav class="nav-links">
+        <a href="#mision-vision">Misión y Visión</a>
+        <a href="#impacto">Indicadores</a>
+        <a href="#operativos">Voluntariados Realizados</a>
+        <a href="{% url 'missions:solicitar_ayuda' %}">Solicitar Ayuda</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-outline" href="{% url 'volunteers:inscribirse' %}">Inscribirme como Voluntario</a>
+        <a class="btn btn-primary" href="{% url 'accounts:login' %}">Iniciar Sesión</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <span class="hero-tag">Red Solidaria y Respuesta Operativa</span>
+      <h1>Coordinación de Voluntariado y Respuesta a Emergencias</h1>
+      <p>
+        Plataforma oficial para articular voluntarios inscritos, organizar misiones y atender
+        solicitudes de apoyo comunitario con cercanía, orden y trazabilidad auditada.
+      </p>
+      <div class="hero-buttons">
+        <a class="btn btn-secondary" href="{% url 'missions:solicitar_ayuda' %}">Solicitar Ayuda</a>
+        <a class="btn hero-outline" href="{% url 'volunteers:inscribirse' %}">Inscribirme como Voluntario</a>
+        <a class="btn hero-outline" href="{% url 'accounts:login' %}">Iniciar Sesión</a>
+      </div>
+    </section>
+
+    <section id="mision-vision" class="mv-grid">
+      <article class="mv-card">
+        <h2>Nuestra Misión</h2>
+        <p>{{ mision_fundacion }}</p>
+      </article>
+      <article class="mv-card vision">
+        <h2>Nuestra Visión</h2>
+        <p>{{ vision_fundacion }}</p>
+      </article>
+    </section>
+
+    <section id="impacto" class="section">
+      <h2>Indicadores Oficiales del Sistema</h2>
+      <p class="section-subtitle">
+        Cifras calculadas automáticamente según los registros activos y operativos realizados.
+      </p>
+      <div class="metrics-grid">
+        {% for item in metricas_impacto %}
+          <div class="metric-card">
+            <div class="metric-value">{{ item.valor }}</div>
+            <div class="metric-label">{{ item.etiqueta }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <section id="operativos" class="section">
+      <h2>Misiones y Voluntariados Realizados</h2>
+      <p class="section-subtitle">
+        Registro oficial de acciones completadas o confirmadas según el estado de las misiones y solicitudes.
+      </p>
+      {% if operativos_realizados %}
+        <div class="cards-grid">
+          {% for op in operativos_realizados %}
+            <article class="card">
+              <div>
+                <span class="badge">{{ op.estado }}</span>
+                <h3>{{ op.titulo }}</h3>
+                <div class="meta">{{ op.zona }} · {{ op.fecha }}</div>
+                <p>{{ op.resumen }}</p>
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">
+          Aún no hay misiones u operativos marcados oficialmente como realizados en el sistema.
+          A medida que se confirmen y completen, aparecerán aquí automáticamente.
+        </div>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <div class="request-box">
+        <div>
+          <h2 style="margin: 0 0 6px;">¿Necesitas Apoyo o Reportar una Emergencia?</h2>
+          <p style="margin: 0; color: var(--muted);">
+            Completa el formulario público de ayuda comunitaria para que nuestro equipo lo revise.
+          </p>
+        </div>
+        <a class="btn btn-primary" href="{% url 'missions:solicitar_ayuda' %}">Solicitar Ayuda</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    PRO-12 · Sistema de Gestión de Voluntariado y Coordinación de Emergencias
+  </footer>
+</body>
+</html>

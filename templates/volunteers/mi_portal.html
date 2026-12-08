@@ -1,0 +1,376 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Portal del Voluntario{% endblock %}
+
+{% block content %}
+<style>
+  .portal-top {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .portal-top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .portal-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+
+  .portal-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 42px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.9rem;
+    background: #e2e8f0;
+    color: var(--ink-main);
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+
+  .portal-tab:hover {
+    background: #cbd5e1;
+  }
+
+  .portal-tab.active {
+    background: var(--brand-orange);
+    color: #ffffff;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .kpi-box {
+    background: #f8fafc;
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    padding: 14px;
+  }
+
+  .kpi-label {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--ink-muted);
+  }
+
+  .kpi-num {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--brand-blue);
+    margin-top: 4px;
+  }
+
+  .inline-edit-box {
+    margin-top: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid var(--border-soft);
+  }
+
+  @media (min-width: 768px) {
+    .portal-top {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .kpi-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+</style>
+
+<div class="portal-top">
+  <div>
+    <h1 class="page-title">Portal del Voluntario · {{ voluntario.nombre_completo }}</h1>
+    <p class="page-subtitle">
+      Comuna {{ voluntario.comuna|default:"Sin comuna" }} · Estado: <strong>{{ voluntario.get_estado_display }}</strong>
+    </p>
+  </div>
+  <div class="portal-top-actions">
+    <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Ver Operativos</a>
+    <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-rose">Cerrar sesión</button>
+    </form>
+  </div>
+</div>
+
+<nav class="portal-tabs" aria-label="Secciones del portal del voluntario">
+  <a class="portal-tab {% if tab == 'convocatorias' %}active{% endif %}" href="?tab=convocatorias">
+    Convocatorias
+  </a>
+  <a class="portal-tab {% if tab == 'disponibilidad' %}active{% endif %}" href="?tab=disponibilidad">
+    Disponibilidad
+  </a>
+  <a class="portal-tab {% if tab == 'documentos' %}active{% endif %}" href="?tab=documentos">
+    Documentos
+  </a>
+  <a class="portal-tab {% if tab == 'metricas' %}active{% endif %}" href="?tab=metricas">
+    Métricas
+  </a>
+  <a class="portal-tab" href="{% url 'missions:lista' %}">
+    Ver Operativos
+  </a>
+</nav>
+
+{% if tab == "convocatorias" %}
+  <div class="card">
+    <h2 class="card-title">Mis Convocatorias y Participación en Operativos</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Operativo</th>
+            <th>Comuna</th>
+            <th>Fecha inicio</th>
+            <th>Rol asignado</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for asig in asignaciones %}
+            <tr>
+              <td><strong>{{ asig.operativo.titulo }}</strong></td>
+              <td>{{ asig.operativo.comuna }}</td>
+              <td>{{ asig.operativo.fecha_inicio }}</td>
+              <td>{{ asig.rol_en_operativo|default:"-" }}</td>
+              <td>
+                <span class="pill {% if asig.estado == 'CONFIRMADO' or asig.estado == 'ASISTIO' %}pill-ok{% elif asig.estado == 'BAJA' %}pill-bad{% else %}pill-warn{% endif %}">
+                  {{ asig.get_estado_display }}
+                </span>
+              </td>
+              <td>
+                <div class="action-row">
+                  <a class="btn btn-secondary" href="{% url 'missions:detalle' asig.operativo.pk %}">Ver operativo</a>
+                  {% if asig.estado == "CONVOCADO" %}
+                    <form method="post" action="{% url 'missions:responder_convocatoria' asig.pk %}" style="margin: 0;">
+                      {% csrf_token %}
+                      <input type="hidden" name="next_portal" value="1">
+                      <input type="hidden" name="respuesta" value="ACEPTAR">
+                      <button type="submit" class="btn-emerald">Aceptar</button>
+                    </form>
+                    <form method="post" action="{% url 'missions:responder_convocatoria' asig.pk %}" style="margin: 0;">
+                      {% csrf_token %}
+                      <input type="hidden" name="next_portal" value="1">
+                      <input type="hidden" name="respuesta" value="RECHAZAR">
+                      <button type="submit" class="btn-rose">Cancelar</button>
+                    </form>
+                  {% else %}
+                    <span class="pill pill-ok">Resuelto · Opción elegida: {{ asig.get_estado_display }}</span>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6">Aún no tienes convocatorias asignadas.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+{% elif tab == "disponibilidad" %}
+  <div class="card">
+    <h2 class="card-title">Editar Disponibilidad para Convocatorias</h2>
+    <form method="post" action="{% url 'volunteers:portal_disponibilidad' %}">
+      {% csrf_token %}
+      <p style="display: flex; align-items: center; gap: 10px;">
+        <input
+          type="checkbox"
+          id="id_disp_general"
+          name="disponible_para_convocatoria"
+          {% if voluntario.disponible_para_convocatoria %}checked{% endif %}
+        >
+        <label for="id_disp_general" style="margin: 0;">
+          Disponible actualmente para recibir convocatorias
+        </label>
+      </p>
+
+      <div class="table-wrap" style="margin-top: 14px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Día</th>
+              <th>Habilitado</th>
+              <th>Hora inicio</th>
+              <th>Hora término</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in filas_disponibilidad %}
+              <tr>
+                <td><strong>{{ fila.dia }}</strong></td>
+                <td>
+                  <input
+                    type="checkbox"
+                    name="dia_activo_{{ fila.dia }}"
+                    {% if fila.activo %}checked{% endif %}
+                  >
+                </td>
+                <td>
+                  <input type="time" name="hora_inicio_{{ fila.dia }}" value="{{ fila.inicio }}">
+                </td>
+                <td>
+                  <input type="time" name="hora_fin_{{ fila.dia }}" value="{{ fila.fin }}">
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="margin-top: 16px;">
+        <button type="submit" class="btn-emerald">Guardar disponibilidad</button>
+      </div>
+    </form>
+  </div>
+
+{% elif tab == "documentos" %}
+  <div class="card">
+    <h2 class="card-title">Subir Nuevo Documento</h2>
+    <form method="post" action="{% url 'volunteers:portal_subir_documento' %}" enctype="multipart/form-data">
+      {% csrf_token %}
+      {{ form_documento.as_p }}
+      <button type="submit" class="btn-orange">Subir documento</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Mis Documentos Registrados</h2>
+    <ul class="doc-list">
+      {% for doc in documentos %}
+        <li class="doc-item">
+          <div class="action-row" style="justify-content: space-between;">
+            <div>
+              <strong>{{ doc.titulo }}</strong>
+              <span class="pill">{{ doc.get_tipo_documento_display }}</span>
+              <span class="pill {% if doc.estado_efectivo == 'APROBADO' %}pill-ok{% elif doc.estado_efectivo == 'VENCIDO' or doc.estado_efectivo == 'RECHAZADO' %}pill-bad{% else %}pill-warn{% endif %}">
+                {{ doc.etiqueta_estado_efectivo }}
+              </span>
+            </div>
+            <div class="action-row">
+              {% if doc.archivo %}
+                <a class="btn btn-secondary" href="{% url 'volunteers:descargar_documento' doc.pk %}" target="_blank" rel="noopener">
+                  Ver / Descargar
+                </a>
+              {% endif %}
+              <form method="post" action="{% url 'volunteers:portal_eliminar_documento' doc.pk %}" style="margin: 0;" onsubmit="return confirm('¿Eliminar este documento?');">
+                {% csrf_token %}
+                <button type="submit" class="btn-rose">Eliminar</button>
+              </form>
+            </div>
+          </div>
+
+          {% if doc.fecha_vencimiento %}
+            <p class="page-subtitle" style="margin-top: 8px;">Vence: <strong>{{ doc.fecha_vencimiento }}</strong></p>
+          {% endif %}
+          {% if doc.observaciones %}
+            <p class="page-subtitle" style="margin-top: 4px;">Observaciones: {{ doc.observaciones }}</p>
+          {% endif %}
+
+          <details class="inline-edit-box">
+            <summary style="cursor: pointer; font-weight: 700; color: var(--brand-blue);">
+              Editar documento
+            </summary>
+            <form method="post" action="{% url 'volunteers:portal_editar_documento' doc.pk %}" enctype="multipart/form-data" style="margin-top: 12px;">
+              {% csrf_token %}
+              <p>
+                <label>Título</label>
+                <input type="text" name="titulo" value="{{ doc.titulo }}" required>
+              </p>
+              <p>
+                <label>Fecha de emisión</label>
+                <input type="date" name="fecha_emision" value="{{ doc.fecha_emision|date:'Y-m-d' }}">
+              </p>
+              <p>
+                <label>Fecha de vencimiento</label>
+                <input type="date" name="fecha_vencimiento" value="{{ doc.fecha_vencimiento|date:'Y-m-d' }}">
+              </p>
+              <p>
+                <label>Reemplazar archivo (opcional: PDF, PNG, JPG máx. 5 MB)</label>
+                <input type="file" name="archivo" accept=".pdf,.png,.jpg,.jpeg">
+              </p>
+              <button type="submit" class="btn-emerald">Guardar cambios</button>
+            </form>
+          </details>
+        </li>
+      {% empty %}
+        <li class="doc-item">No has subido documentos todavía.</li>
+      {% endfor %}
+    </ul>
+  </div>
+
+{% elif tab == "metricas" %}
+  <div class="card">
+    <h2 class="card-title">Resumen de Participación y Métricas</h2>
+    <div class="kpi-grid">
+      <div class="kpi-box">
+        <div class="kpi-label">Operativos asistidos</div>
+        <div class="kpi-num">{{ metricas.asistidos }}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">Cupos confirmados</div>
+        <div class="kpi-num">{{ metricas.confirmados }}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">Rechazados / Baja</div>
+        <div class="kpi-num">{{ metricas.rechazados_o_baja }}</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-label">Operativos cancelados</div>
+        <div class="kpi-num">{{ metricas.cancelados_operativo }}</div>
+      </div>
+    </div>
+
+    <h3 class="card-title">Detalle de Participación en Operativos</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Operativo</th>
+            <th>Fecha</th>
+            <th>Estado operativo</th>
+            <th>Tu estado</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for asig in asignaciones %}
+            <tr>
+              <td><strong>{{ asig.operativo.titulo }}</strong></td>
+              <td>{{ asig.operativo.fecha_inicio }}</td>
+              <td><span class="pill">{{ asig.operativo.get_estado_display }}</span></td>
+              <td><span class="pill">{{ asig.get_estado_display }}</span></td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="4">Sin participaciones registradas.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

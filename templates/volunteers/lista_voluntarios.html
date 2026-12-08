@@ -5,17 +5,78 @@
 {% block content %}
   <div class="page-header">
     <div>
-      <h1 class="page-title">Voluntariado Comunitario</h1>
-      <p class="page-subtitle">Gestión de fichas, disponibilidad, comuna y vigencia documental.</p>
+      <h1 class="page-title">Registro de Voluntarios</h1>
+      <p class="page-subtitle">Validación de inscripciones y documentos, especialidad, comuna y habilitación para convocatorias.</p>
     </div>
     <div class="action-row">
       <a class="btn btn-orange" href="{% url 'volunteers:crear' %}">+ Registrar Voluntario</a>
+      <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Ver Operativos</a>
     </div>
+  </div>
+
+  <div class="card" style="border-left: 5px solid var(--brand-orange);">
+    <div class="page-header" style="margin-bottom: 10px;">
+      <div>
+        <h2 class="card-title" style="margin-bottom: 4px;">
+          Inscripciones Pendientes de Validación
+          <span class="pill pill-warn">{{ total_pendientes_validacion }}</span>
+        </h2>
+        <p class="page-subtitle">Revisa la ficha y aprueba o rechaza el documento adjunto para habilitar al voluntario.</p>
+      </div>
+    </div>
+
+    {% if pendientes_validacion %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>RUT</th>
+              <th>Nombre</th>
+              <th>Especialidad</th>
+              <th>Comuna</th>
+              <th>Documentos</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for vol in pendientes_validacion %}
+              <tr>
+                <td>{{ vol.rut }}</td>
+                <td><strong>{{ vol.nombre_completo }}</strong></td>
+                <td>{{ vol.especialidad|default:"-" }}</td>
+                <td>{{ vol.comuna|default:"-" }}</td>
+                <td>
+                  {% for doc in vol.documentos.all %}
+                    <span class="pill pill-warn">{{ doc.titulo }} ({{ doc.etiqueta_estado_efectivo }})</span>
+                  {% empty %}
+                    <span class="pill pill-bad">Sin documento</span>
+                  {% endfor %}
+                </td>
+                <td>
+                  <div class="action-row">
+                    <a class="btn" href="{% url 'volunteers:detalle' vol.pk %}">Validar Ficha y Doc</a>
+                    {% if es_admin %}
+                      <form method="post" action="{% url 'volunteers:eliminar' vol.pk %}" style="display: inline;"
+                            onsubmit="return confirm('¿Deseas eliminar o dar de baja a {{ vol.nombre_completo }}?');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn-rose">Borrar</button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="page-subtitle" style="margin: 0;">No hay inscripciones de voluntarios pendientes de validación.</p>
+    {% endif %}
   </div>
 
   <div class="card">
     <form method="get" class="action-row">
-      <input type="text" name="q" value="{{ q }}" placeholder="Buscar por RUT, nombre o especialidad">
+      <input type="text" name="q" value="{{ q }}" placeholder="Buscar por RUT, nombre, apellido o especialidad">
       <select name="estado">
         <option value="">Todos los estados</option>
         {% for valor, etiqueta in estados %}
@@ -28,48 +89,51 @@
   </div>
 
   <div class="card">
-    <h2 class="card-title">Nómina de Voluntarios</h2>
+    <h2 class="card-title">Voluntarios Registrados</h2>
     <div class="table-wrap">
       <table>
         <thead>
           <tr>
             <th>RUT</th>
             <th>Nombre</th>
-            <th>Comuna</th>
             <th>Especialidad</th>
-            <th>Disponibilidad</th>
-            <th>Documentos vigentes</th>
+            <th>Comuna</th>
             <th>Estado</th>
-            <th>Ficha</th>
+            <th>Doc. Vigente</th>
+            <th>Acciones</th>
           </tr>
         </thead>
         <tbody>
           {% for vol in voluntarios %}
             <tr>
-              <td><strong>{{ vol.rut }}</strong></td>
-              <td>{{ vol.nombre_completo }}</td>
-              <td>{{ vol.comuna|default:"-" }}</td>
+              <td>{{ vol.rut }}</td>
+              <td><strong>{{ vol.nombre_completo }}</strong></td>
               <td>{{ vol.especialidad|default:"-" }}</td>
-              <td>
-                {% if vol.disponible_para_convocatoria %}
-                  <span class="pill pill-ok">Disponible</span>
-                {% else %}
-                  <span class="pill pill-warn">No disponible</span>
-                {% endif %}
-              </td>
+              <td>{{ vol.comuna|default:"-" }}</td>
+              <td><span class="pill">{{ vol.get_estado_display }}</span></td>
               <td>
                 {% if vol.tiene_documentacion_vigente %}
-                  <span class="pill pill-ok">Habilitado</span>
+                  <span class="pill pill-ok">Vigente</span>
                 {% else %}
-                  <span class="pill pill-bad">Pendiente / Vencido</span>
+                  <span class="pill pill-warn">Pendiente</span>
                 {% endif %}
               </td>
-              <td><span class="pill">{{ vol.get_estado_display }}</span></td>
-              <td><a class="btn" href="{% url 'volunteers:detalle' vol.pk %}">Ver ficha</a></td>
+              <td>
+                <div class="action-row">
+                  <a class="btn" href="{% url 'volunteers:detalle' vol.pk %}">Ver Ficha</a>
+                  {% if es_admin %}
+                    <form method="post" action="{% url 'volunteers:eliminar' vol.pk %}" style="display: inline;"
+                          onsubmit="return confirm('¿Deseas eliminar o dar de baja a {{ vol.nombre_completo }}?');">
+                      {% csrf_token %}
+                      <button type="submit" class="btn-rose">Borrar</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8">No hay voluntarios registrados con ese criterio.</td>
+              <td colspan="7">No hay voluntarios registrados que coincidan con el filtro.</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -77,3 +141,5 @@
     </div>
   </div>
 {% endblock %}
+
+

@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inscribirme como Voluntario — PRO-12</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --navy: #0f294a;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .topbar {
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 14px 22px;
+    }
+
+    .topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand {
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--navy);
+      text-decoration: none;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 9px;
+      font-weight: 600;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
+    }
+
+    .btn-outline {
+      background: var(--surface);
+      color: var(--navy);
+      border-color: var(--border);
+    }
+
+    .btn-sm {
+      padding: 6px 11px;
+      font-size: 12.5px;
+      border-radius: 7px;
+    }
+
+    .container {
+      max-width: 840px;
+      margin: 28px auto 48px;
+      padding: 0 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 8px 24px rgba(15, 41, 74, 0.06);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 26px;
+      color: var(--navy);
+    }
+
+    .subtitle {
+      margin: 0 0 20px;
+      color: var(--muted);
+    }
+
+    .section-block {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+
+    .section-title {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    .alert-ok {
+      background: #eff6ff;
+      border: 1px solid #93c5fd;
+      border-left: 5px solid var(--primary);
+      color: var(--navy);
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+
+    .alert-err {
+      background: #fee2e2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field:last-child {
+      margin-bottom: 0;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--navy);
+      font-size: 14px;
+    }
+
+    input[type="text"],
+    input[type="email"],
+    input[type="password"],
+    input[type="date"],
+    input[type="file"],
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      font-family: inherit;
+      background: #ffffff;
+      color: var(--text);
+    }
+
+    .hint {
+      display: block;
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .schedule-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .day-row {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .day-row.active {
+      border-color: var(--primary);
+      background: #f8fbff;
+    }
+
+    .day-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .day-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--navy);
+      font-size: 15px;
+    }
+
+    .day-toggle input[type="checkbox"] {
+      width: 19px;
+      height: 19px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .day-status {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .slots-list {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .slot-item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .slot-item span {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .slot-item input[type="time"] {
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-family: inherit;
+      font-size: 14px;
+      background: #ffffff;
+    }
+
+    .btn-remove-slot {
+      background: #fee2e2;
+      color: #991b1b;
+      border: 1px solid #fecaca;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .captcha-box {
+      background: var(--primary-soft);
+      border: 1px solid #bfdbfe;
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .captcha-check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      cursor: pointer;
+      font-weight: 700;
+      color: var(--navy);
+    }
+
+    .captcha-check input[type="checkbox"] {
+      width: 22px;
+      height: 22px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .captcha-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary-dark);
+      background: #ffffff;
+      border: 1px solid #93c5fd;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .hp-field {
+      position: absolute;
+      left: -9999px;
+      opacity: 0;
+      height: 0;
+      overflow: hidden;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 20px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'core:home' %}">PRO-12</a>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a class="btn btn-outline" href="{% url 'core:home' %}">Volver a Inicio</a>
+        <a class="btn btn-primary" href="{% url 'accounts:login' %}">Iniciar Sesión</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="card">
+      <h1>Inscribirme como Voluntario</h1>
+      <p class="subtitle">
+        Completa tus datos, contraseña de acceso, especialidad, planilla de disponibilidad, documento y confirmación anti-bot.
+      </p>
+
+      {% if registrado %}
+        <div class="alert-ok">
+          Tu inscripción, cuenta de acceso (<strong>{{ usuario_creado_username }}</strong>) y documento fueron enviados
+          correctamente. Ya puedes iniciar sesión con tu RUT y la contraseña que creaste; al entrar por primera vez
+          podrás vincular tu QR y acceder a tu portal.
+        </div>
+      {% endif %}
+
+      {% if error %}
+        <div class="alert-err">{{ error }}</div>
+      {% endif %}
+
+      <form method="post" enctype="multipart/form-data" id="form-inscripcion-voluntario">
+        {% csrf_token %}
+        <input type="hidden" name="disponibilidad_planilla_json" id="id_disponibilidad_planilla_json" value="{{ planilla_json_inicial|escape }}">
+
+        <div class="hp-field" aria-hidden="true">
+          <label for="id_sitio_web_oculto">Sitio web</label>
+          <input type="text" id="id_sitio_web_oculto" name="sitio_web_oculto" tabindex="-1" autocomplete="off">
+        </div>
+
+        <div class="section-block">
+          <h2 class="section-title">1. Datos Personales, Acceso y Área de Apoyo</h2>
+
+          <div class="field">
+            <label for="id_rut">RUT *</label>
+            <input type="text" id="id_rut" name="rut" placeholder="Ej. 18.512.232-8" value="{{ form_data.rut|default:'' }}" required>
+            <span class="hint">También podrás usar este RUT para iniciar sesión junto con tu contraseña.</span>
+          </div>
+
+          <div class="field">
+            <label for="id_nombres">Nombres *</label>
+            <input type="text" id="id_nombres" name="nombres" value="{{ form_data.nombres|default:'' }}" required>
+          </div>
+
+          <div class="field">
+            <label for="id_apellidos">Apellidos *</label>
+            <input type="text" id="id_apellidos" name="apellidos" value="{{ form_data.apellidos|default:'' }}" required>
+          </div>
+
+          <div class="field">
+            <label for="id_email">Correo electrónico</label>
+            <input type="email" id="id_email" name="email" value="{{ form_data.email|default:'' }}">
+          </div>
+
+          <div class="field">
+            <label for="id_password">Crea tu contraseña *</label>
+            <input type="password" id="id_password" name="password" autocomplete="new-password" required>
+            <span class="hint">Debe cumplir con las políticas de seguridad de la plataforma.</span>
+          </div>
+
+          <div class="field">
+            <label for="id_password_confirm">Confirma tu contraseña *</label>
+            <input type="password" id="id_password_confirm" name="password_confirm" autocomplete="new-password" required>
+          </div>
+
+          <div class="field">
+            <label for="id_telefono">Teléfono de contacto</label>
+            <input type="text" id="id_telefono" name="telefono" value="{{ form_data.telefono|default:'' }}">
+          </div>
+
+          <div class="field">
+            <label for="id_comuna">Comuna</label>
+            <select id="id_comuna" name="comuna">
+              <option value="">Selecciona una comuna</option>
+              {% for codigo, etiqueta in comunas %}
+                <option value="{{ codigo }}" {% if form_data.comuna == codigo %}selected{% endif %}>{{ etiqueta }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="id_especialidad">Especialidad o área de apoyo *</label>
+            <select id="id_especialidad" name="especialidad" required onchange="toggleOtraEspecialidad()">
+              <option value="">Selecciona una especialidad o área de apoyo</option>
+              {% for valor, etiqueta in especialidades %}
+                <option value="{{ valor }}" {% if form_data.especialidad == valor %}selected{% endif %}>{{ etiqueta }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="field" id="bloque_otra_especialidad" style="display: none;">
+            <label for="id_especialidad_otra">Especifica tu especialidad o área de apoyo *</label>
+            <input type="text" id="id_especialidad_otra" name="especialidad_otra" value="{{ form_data.especialidad_otra|default:'' }}">
+          </div>
+
+          <div class="field">
+            <label for="id_contacto_emergencia">Contacto de emergencia</label>
+            <input type="text" id="id_contacto_emergencia" name="contacto_emergencia" placeholder="Nombre y teléfono de emergencia" value="{{ form_data.contacto_emergencia|default:'' }}">
+          </div>
+        </div>
+
+        <div class="section-block">
+          <h2 class="section-title">2. Planilla Semanal de Disponibilidad (Días y Horarios) *</h2>
+          <p class="hint" style="margin-top: 0; margin-bottom: 12px;">
+            Marca los días en que puedes participar e indica uno o más rangos horarios por cada día.
+          </p>
+          <div class="schedule-grid" id="planilla-semanal-container"></div>
+          <span class="hint">Cuando inicies sesión en la plataforma podrás modificar tus días y bloques horarios cuando quieras.</span>
+        </div>
+
+        <div class="section-block">
+          <h2 class="section-title">3. Documento de Respaldo para Validación</h2>
+
+          <div class="field">
+            <label for="id_tipo_documento_seleccion">Tipo de documento *</label>
+            <select id="id_tipo_documento_seleccion" name="tipo_documento_seleccion" required onchange="toggleTipoOtroDocumento()">
+              {% for valor, etiqueta in opciones_tipo_doc %}
+                <option value="{{ valor }}" {% if form_data.tipo_documento_seleccion == valor %}selected{% endif %}>{{ etiqueta }}</option>
+              {% endfor %}
+            </select>
+            <span class="hint">Los administradores pueden agregar nuevas categorías (ej. Piloto, Chofer) desde el panel de administración.</span>
+          </div>
+
+          <div class="field" id="bloque_tipo_otro_documento" style="display: none;">
+            <label for="id_tipo_otro_especificado">Escribe qué tipo de documento es *</label>
+            <input
+              type="text"
+              id="id_tipo_otro_especificado"
+              name="tipo_otro_especificado"
+              placeholder="Ej. Credencial especializada / Certificación técnica"
+              value="{{ form_data.tipo_otro_especificado|default:'' }}"
+            >
+          </div>
+
+          <div class="field">
+            <label for="id_titulo_documento">Nombre o título del documento *</label>
+            <input
+              type="text"
+              id="id_titulo_documento"
+              name="titulo_documento"
+              placeholder="Ej. Licencia de Conducir Clase B / Certificado Primeros Auxilios"
+              value="{{ form_data.titulo_documento|default:'' }}"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label for="id_archivo_documento">Subir documento (PDF, PNG o JPG · máx. 5 MB) *</label>
+            <input type="file" id="id_archivo_documento" name="archivo_documento" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" required>
+            <span class="hint">El archivo quedará pendiente de revisión por el administrador o coordinación.</span>
+          </div>
+
+          <div class="field">
+            <label for="id_fecha_vencimiento">Fecha de vencimiento del documento</label>
+            <input type="date" id="id_fecha_vencimiento" name="fecha_vencimiento" value="{{ form_data.fecha_vencimiento|default:'' }}">
+          </div>
+        </div>
+
+        <div class="captcha-box">
+          <label class="captcha-check" for="id_no_soy_robot">
+            <input type="checkbox" id="id_no_soy_robot" name="no_soy_robot" required>
+            <span>No soy un robot</span>
+          </label>
+          <span class="captcha-tag">Verificación anti-bot</span>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn btn-primary">Enviar Inscripción</button>
+          <a class="btn btn-outline" href="{% url 'core:home' %}">Cancelar</a>
+        </div>
+      </form>
+    </div>
+  </main>
+
+  <script>
+    const DIAS_SEMANA = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+    const hiddenInput = document.getElementById("id_disponibilidad_planilla_json");
+    let estadoPlanilla = {};
+
+    try {
+      const parsed = JSON.parse(hiddenInput.value || "{}");
+      if (parsed && typeof parsed === "object") {
+        estadoPlanilla = parsed;
+      }
+    } catch (e) {
+      estadoPlanilla = {};
+    }
+
+    function sincronizarPlanillaJSON() {
+      hiddenInput.value = JSON.stringify(estadoPlanilla);
+    }
+
+    function renderPlanillaSemanal() {
+      const container = document.getElementById("planilla-semanal-container");
+      container.innerHTML = "";
+
+      DIAS_SEMANA.forEach((dia) => {
+        const bloques = Array.isArray(estadoPlanilla[dia]) ? estadoPlanilla[dia] : [];
+        const activo = bloques.length > 0;
+
+        const row = document.createElement("div");
+        row.className = "day-row" + (activo ? " active" : "");
+
+        const header = document.createElement("div");
+        header.className = "day-header";
+
+        const label = document.createElement("label");
+        label.className = "day-toggle";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = activo;
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) {
+            estadoPlanilla[dia] = [{ inicio: "09:00", fin: "18:00" }];
+          } else {
+            delete estadoPlanilla[dia];
+          }
+          sincronizarPlanillaJSON();
+          renderPlanillaSemanal();
+        });
+
+        const spanDia = document.createElement("span");
+        spanDia.textContent = dia;
+        label.appendChild(checkbox);
+        label.appendChild(spanDia);
+        header.appendChild(label);
+
+        if (activo) {
+          const btnAdd = document.createElement("button");
+          btnAdd.type = "button";
+          btnAdd.className = "btn btn-outline btn-sm";
+          btnAdd.textContent = "+ Agregar otro horario";
+          btnAdd.addEventListener("click", () => {
+            estadoPlanilla[dia].push({ inicio: "15:00", fin: "20:00" });
+            sincronizarPlanillaJSON();
+            renderPlanillaSemanal();
+          });
+          header.appendChild(btnAdd);
+        } else {
+          const status = document.createElement("span");
+          status.className = "day-status";
+          status.textContent = "No disponible";
+          header.appendChild(status);
+        }
+
+        row.appendChild(header);
+
+        if (activo) {
+          const slotsList = document.createElement("div");
+          slotsList.className = "slots-list";
+
+          bloques.forEach((bloque, idx) => {
+            const slotItem = document.createElement("div");
+            slotItem.className = "slot-item";
+
+            const txtDesde = document.createElement("span");
+            txtDesde.textContent = "Desde:";
+
+            const inputInicio = document.createElement("input");
+            inputInicio.type = "time";
+            inputInicio.value = bloque.inicio || "";
+            inputInicio.required = true;
+            inputInicio.addEventListener("change", () => {
+              estadoPlanilla[dia][idx].inicio = inputInicio.value;
+              sincronizarPlanillaJSON();
+            });
+
+            const txtHasta = document.createElement("span");
+            txtHasta.textContent = "Hasta:";
+
+            const inputFin = document.createElement("input");
+            inputFin.type = "time";
+            inputFin.value = bloque.fin || "";
+            inputFin.required = true;
+            inputFin.addEventListener("change", () => {
+              estadoPlanilla[dia][idx].fin = inputFin.value;
+              sincronizarPlanillaJSON();
+            });
+
+            slotItem.appendChild(txtDesde);
+            slotItem.appendChild(inputInicio);
+            slotItem.appendChild(txtHasta);
+            slotItem.appendChild(inputFin);
+
+            if (bloques.length > 1) {
+              const btnDel = document.createElement("button");
+              btnDel.type = "button";
+              btnDel.className = "btn-remove-slot";
+              btnDel.textContent = "Quitar";
+              btnDel.addEventListener("click", () => {
+                estadoPlanilla[dia].splice(idx, 1);
+                if (estadoPlanilla[dia].length === 0) {
+                  delete estadoPlanilla[dia];
+                }
+                sincronizarPlanillaJSON();
+                renderPlanillaSemanal();
+              });
+              slotItem.appendChild(btnDel);
+            }
+
+            slotsList.appendChild(slotItem);
+          });
+
+          row.appendChild(slotsList);
+        }
+
+        container.appendChild(row);
+      });
+
+      sincronizarPlanillaJSON();
+    }
+
+    function toggleOtraEspecialidad() {
+      const sel = document.getElementById("id_especialidad");
+      const bloque = document.getElementById("bloque_otra_especialidad");
+      const inputOtra = document.getElementById("id_especialidad_otra");
+      if (!sel || !bloque) return;
+      if (sel.value === "Otra") {
+        bloque.style.display = "block";
+        if (inputOtra) inputOtra.required = true;
+      } else {
+        bloque.style.display = "none";
+        if (inputOtra) inputOtra.required = false;
+      }
+    }
+
+    function toggleTipoOtroDocumento() {
+      const sel = document.getElementById("id_tipo_documento_seleccion");
+      const bloque = document.getElementById("bloque_tipo_otro_documento");
+      const inputOtro = document.getElementById("id_tipo_otro_especificado");
+      if (!sel || !bloque) return;
+      if (sel.value === "OTRO") {
+        bloque.style.display = "block";
+        if (inputOtro) inputOtro.required = true;
+      } else {
+        bloque.style.display = "none";
+        if (inputOtro) inputOtro.required = false;
+      }
+    }
+
+    renderPlanillaSemanal();
+    toggleOtraEspecialidad();
+    toggleTipoOtroDocumento();
+  </script>
+</body>
+</html>

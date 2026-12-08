@@ -2,6 +2,7 @@
 Modelos de dominio para el módulo 'volunteers' de PRO-12.
 """
 
+import json
 import re
 
 from django.conf import settings
@@ -13,6 +14,53 @@ from core.crypto import cifrar_texto, descifrar_texto
 from core.geo import CHOICES_COMUNAS
 
 MAX_TAMANO_DOCUMENTO_BYTES = 5 * 1024 * 1024  # 5 MB
+
+DIAS_SEMANA_ORDEN = [
+    "Lunes",
+    "Martes",
+    "Miércoles",
+    "Jueves",
+    "Viernes",
+    "Sábado",
+    "Domingo",
+]
+
+
+def formatear_disponibilidad_legible(valor: str) -> str:
+    """Convierte el JSON de planilla horaria (o texto antiguo) en un resumen legible."""
+    texto = (valor or "").strip()
+    if not texto:
+        return "No especificada"
+
+    try:
+        data = json.loads(texto)
+    except (ValueError, TypeError):
+        return texto
+
+    if not isinstance(data, dict):
+        return texto
+
+    partes = []
+    for dia in DIAS_SEMANA_ORDEN:
+        bloques = data.get(dia) or []
+        if not bloques:
+            continue
+        rangos = []
+        for b in bloques:
+            inicio = (b.get("inicio") or "").strip()
+            fin = (b.get("fin") or "").strip()
+            if inicio and fin:
+                rangos.append(f"{inicio} a {fin}")
+            elif inicio:
+                rangos.append(f"desde {inicio}")
+            elif fin:
+                rangos.append(f"hasta {fin}")
+        if rangos:
+            partes.append(f"{dia} ({', '.join(rangos)})")
+        else:
+            partes.append(dia)
+
+    return " · ".join(partes) if partes else "Sin bloques horarios activos"
 
 
 def normalizar_rut(rut: str) -> str:
@@ -82,6 +130,22 @@ def ruta_documento_voluntario(instance, filename: str) -> str:
     return f"documentos_voluntarios/{rut_limpio}/{nombre_seguro}"
 
 
+class CategoriaDocumento(models.Model):
+    """Categorías adicionales de tipo de documento administradas por el equipo gestor."""
+
+    nombre = models.CharField(max_length=100, unique=True)
+    activa = models.BooleanField(default=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Categoría de Documento"
+        verbose_name_plural = "Categorías de Documentos"
+        ordering = ["nombre"]
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
 class Voluntario(models.Model):
     """Ficha principal de un voluntario de PRO-12."""
 
@@ -112,6 +176,10 @@ class Voluntario(models.Model):
         max_length=120,
         blank=True,
         help_text="Ej. Rescate, Primeros auxilios, Logística, Comunicaciones.",
+    )
+    disponibilidad_horaria = models.TextField(
+        blank=True,
+        help_text="Planilla semanal JSON de días y bloques horarios disponibles.",
     )
     estado = models.CharField(
         max_length=15,
@@ -144,6 +212,10 @@ class Voluntario(models.Model):
         if self.rut:
             self.rut = normalizar_rut(self.rut)
         super().save(*args, **kwargs)
+
+    @property
+    def disponibilidad_legible(self) -> str:
+        return formatear_disponibilidad_legible(self.disponibilidad_horaria)
 
     @property
     def telefono(self) -> str:

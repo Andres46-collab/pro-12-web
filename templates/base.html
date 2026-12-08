@@ -524,19 +524,33 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="{% if user.is_authenticated %}{% url 'missions:lista' %}{% else %}{% url 'accounts:login' %}{% endif %}">
+      {% if user.is_authenticated %}
+        {% if user.is_superuser or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" %}
+          <a class="brand" href="{% url 'missions:lista' %}">
+        {% else %}
+          <a class="brand" href="{% url 'volunteers:mi_portal' %}">
+        {% endif %}
+      {% else %}
+        <a class="brand" href="{% url 'accounts:login' %}">
+      {% endif %}
         <span class="brand-badge">PRO-12</span>
         <span>
           <span class="brand-title">Fundación Apoyo Comunitario</span>
           <span class="brand-sub">Red de Voluntariado y Respuesta Solidaria</span>
         </span>
       </a>
+
       {% if user.is_authenticated %}
         <nav class="nav-links" aria-label="Navegación principal">
-          <a href="{% url 'missions:lista' %}">Operativos</a>
-          <a href="{% url 'volunteers:lista' %}">Voluntarios</a>
-          <a href="{% url 'core:auditoria' %}">Auditoría Atlas</a>
-          <a class="cta-nav" href="{% url 'missions:crear' %}">+ Nuevo Operativo</a>
+          {% if user.is_superuser or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" %}
+            <a href="{% url 'missions:lista' %}">Operativos</a>
+            <a href="{% url 'volunteers:lista' %}">Voluntarios</a>
+            <a href="{% url 'core:auditoria' %}">Auditoría Atlas</a>
+            <a class="cta-nav" href="{% url 'missions:crear' %}">+ Nuevo Operativo</a>
+          {% else %}
+            <a href="{% url 'volunteers:mi_portal' %}">Mi Portal</a>
+            <a href="{% url 'missions:lista' %}">Ver Operativos</a>
+          {% endif %}
           <form method="post" action="{% url 'accounts:logout' %}" style="margin: 0;">
             {% csrf_token %}
             <button type="submit" class="nav-logout">Salir</button>

@@ -1,51 +1,281 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iniciar Sesión — PRO-12</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --navy: #0f294a;
+      --primary: #1d4ed8;
+      --primary-dark: #1e3a8a;
+      --primary-soft: #eff6ff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --danger-bg: #fee2e2;
+      --danger-border: #fca5a5;
+      --danger-text: #991b1b;
+    }
 
-{% block title %}PRO-12 · Iniciar Sesión{% endblock %}
+    * {
+      box-sizing: border-box;
+    }
 
-{% block content %}
-  <div class="auth-shell">
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid #e2e8f0;
+      padding: 14px 22px;
+    }
+
+    .topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--navy);
+      text-decoration: none;
+    }
+
+    .btn-link {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--navy);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .container {
+      max-width: 480px;
+      margin: 36px auto;
+      padding: 0 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 8px 24px rgba(15, 41, 74, 0.06);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 24px;
+      color: var(--navy);
+    }
+
+    .subtitle {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .role-selector {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .role-btn {
+      padding: 12px 10px;
+      border-radius: 10px;
+      border: 2px solid var(--border);
+      background: #f8fafc;
+      color: var(--navy);
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    .role-btn.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+    }
+
+    .alert-err {
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .field {
+      margin-bottom: 14px;
+    }
+
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      color: var(--navy);
+      font-size: 14px;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      font-family: inherit;
+      background: #ffffff;
+      color: var(--text);
+    }
+
+    .submit-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 9px;
+      border: none;
+      background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+
+    .footer-note {
+      margin-top: 16px;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .footer-note a {
+      color: var(--primary);
+      font-weight: 600;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{% url 'core:home' %}">PRO-12</a>
+      <a class="btn-link" href="{% url 'volunteers:inscribirse' %}">Inscribirme como Voluntario</a>
+    </div>
+  </header>
+
+  <main class="container">
     <div class="card">
-      <h1 class="page-title" style="margin-bottom: 4px;">Ingreso a Plataforma</h1>
-      <p class="page-subtitle" style="margin-bottom: 18px;">
-        Accede con tu usuario o RUT registrado en Fundación Apoyo Comunitario.
-      </p>
+      <h1>Iniciar Sesión</h1>
+      <p class="subtitle">Selecciona tu tipo de acceso e ingresa el RUT registrado en tu cuenta.</p>
+
+      <div class="role-selector" role="group" aria-label="Tipo de acceso">
+        <button
+          type="button"
+          id="btn-modo-voluntario"
+          class="role-btn {% if modo_acceso != 'GESTION' %}active{% endif %}"
+          onclick="seleccionarModo('VOLUNTARIO')"
+        >
+          Ingreso Voluntario
+        </button>
+        <button
+          type="button"
+          id="btn-modo-gestion"
+          class="role-btn {% if modo_acceso == 'GESTION' %}active{% endif %}"
+          onclick="seleccionarModo('GESTION')"
+        >
+          Ingreso Administración / Coordinación
+        </button>
+      </div>
 
       {% if error %}
-        <div class="errorlist">{{ error }}</div>
+        <div class="alert-err">{{ error }}</div>
       {% endif %}
 
-      <form method="post" action="{% url 'accounts:login' %}">
+      <form method="post">
         {% csrf_token %}
-        <p>
-          <label for="id_username">Usuario o RUT:</label>
+        <input type="hidden" name="modo_acceso" id="id_modo_acceso" value="{{ modo_acceso|default:'VOLUNTARIO' }}">
+
+        <div class="field">
+          <label for="id_username">RUT</label>
           <input
-            id="id_username"
             type="text"
+            id="id_username"
             name="username"
             value="{{ username|default:'' }}"
-            placeholder="Ej. test_yovana o 12.345.678-5"
-            autocomplete="username"
+            placeholder="Ej. 19541738-5"
             required
-            autofocus
           >
-        </p>
+        </div>
 
-        <p>
-          <label for="id_password">Contraseña:</label>
+        <div class="field">
+          <label for="id_password">Contraseña</label>
           <input
-            id="id_password"
             type="password"
+            id="id_password"
             name="password"
-            placeholder="Ingresa tu contraseña"
             autocomplete="current-password"
             required
           >
-        </p>
+        </div>
 
-        <button type="submit" class="btn-orange" style="width: 100%; margin-top: 6px;">
-          Ingresar a PRO-12
+        <button type="submit" class="submit-btn" id="btn-submit-login">
+          {% if modo_acceso == 'GESTION' %}
+            Ingresar como Administración / Coordinación
+          {% else %}
+            Ingresar como Voluntario
+          {% endif %}
         </button>
       </form>
+
+      <p class="footer-note">
+        ¿Aún no tienes cuenta de voluntario? <a href="{% url 'volunteers:inscribirse' %}">Inscríbete aquí</a>
+      </p>
     </div>
-  </div>
-{% endblock %}
+  </main>
+
+  <script>
+    function seleccionarModo(modo) {
+      const inputModo = document.getElementById("id_modo_acceso");
+      const btnVol = document.getElementById("btn-modo-voluntario");
+      const btnGes = document.getElementById("btn-modo-gestion");
+      const btnSubmit = document.getElementById("btn-submit-login");
+
+      inputModo.value = modo;
+      if (modo === "GESTION") {
+        btnGes.classList.add("active");
+        btnVol.classList.remove("active");
+        btnSubmit.textContent = "Ingresar como Administración / Coordinación";
+      } else {
+        btnVol.classList.add("active");
+        btnGes.classList.remove("active");
+        btnSubmit.textContent = "Ingresar como Voluntario";
+      }
+    }
+  </script>
+</body>
+</html>

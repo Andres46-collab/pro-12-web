@@ -1,29 +1,75 @@
 """
 Vistas para el módulo 'volunteers' de PRO-12.
-Aplican autenticación obligatoria, RBAC, revisión documental, descarga protegida y auditoría en MongoDB Atlas.
+Aplican autenticación obligatoria, RBAC, inscripción pública con creación de cuenta y contraseña,
+planilla horaria flexible, categorías de documento administrables, tipo libre en 'Otro Documento',
+validación anti-bot, revisión documental, descarga protegida, portal del voluntario (4 pestañas),
+baja/eliminación administrativa y auditoría en MongoDB Atlas.
 """
 
+import json
 import mimetypes
+from datetime import date
 from pathlib import Path
 
 from django.contrib import messages
+from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from accounts.models import Rol
 from accounts.rbac import roles_requeridos
 from core.audit import AccionAuditoria, registrar_evento
+from core.geo import CHOICES_COMUNAS
+from missions.models import AsignacionOperativo, Operativo
 from volunteers.forms import DocumentoVoluntarioForm, VoluntarioForm
-from volunteers.models import DocumentoVoluntario, Voluntario
+from volunteers.models import (
+    DIAS_SEMANA_ORDEN,
+    CategoriaDocumento,
+    DocumentoVoluntario,
+    Voluntario,
+    formatear_disponibilidad_legible,
+    normalizar_rut,
+    validar_archivo_documento,
+    validar_rut_chileno,
+)
+
+User = get_user_model()
 
 ESTADOS_REVISION_PERMITIDOS = {
     DocumentoVoluntario.EstadoRevision.APROBADO,
     DocumentoVoluntario.EstadoRevision.RECHAZADO,
     DocumentoVoluntario.EstadoRevision.VENCIDO,
 }
+
+ESPECIALIDADES_APOYO = [
+    ("Primeros auxilios", "Primeros auxilios y asistencia básica"),
+    ("Logística y acopio", "Logística, bodega y despacho de insumos"),
+    ("Comunicaciones y enlace", "Comunicaciones, coordinación y enlace"),
+    ("Rescate y apoyo en terreno", "Rescate y apoyo en terreno"),
+    ("Apoyo comunitario y social", "Apoyo comunitario y atención a familias"),
+    ("Otra", "Otra especialidad / área de apoyo"),
+]
+
+
+def _obtener_opciones_tipo_documento() -> list[tuple[str, str]]:
+    """Combina los tipos base de DocumentoVoluntario con las categorías activas creadas por administradores."""
+    opciones = [
+        (DocumentoVoluntario.TipoDocumento.CERTIFICADO_RESCATE, "Certificado de Rescate"),
+        (DocumentoVoluntario.TipoDocumento.PRIMEROS_AUXILIOS, "Primeros Auxilios"),
+        (DocumentoVoluntario.TipoDocumento.ANTECEDENTES, "Certificado de Antecedentes"),
+        (DocumentoVoluntario.TipoDocumento.LICENCIA, "Licencia / Credencial Operativa"),
+    ]
+    for cat in CategoriaDocumento.objects.filter(activa=True):
+        opciones.append((f"CAT:{cat.nombre}", cat.nombre))
+    opciones.append((DocumentoVoluntario.TipoDocumento.OTRO, "Otro Documento"))
+    return opciones
 
 
 def _es_rol_gestor(user) -> bool:
@@ -32,9 +78,362 @@ def _es_rol_gestor(user) -> bool:
     return codigo in {"ADMIN", "COORDINADOR"} or bool(user.is_superuser)
 
 
+def _es_admin(user) -> bool:
+    rol = getattr(user, "rol", None)
+    codigo = (getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")).upper()
+    return codigo == "ADMIN" or bool(user.is_superuser)
+
+
 def _puede_acceder_ficha(user, voluntario: Voluntario) -> bool:
     es_dueno = voluntario.usuario_id is not None and voluntario.usuario_id == user.pk
     return _es_rol_gestor(user) or es_dueno
+
+
+def _parsear_planilla_disponibilidad(raw_json: str) -> tuple[dict, str | None]:
+    texto = (raw_json or "").strip()
+    if not texto:
+        return {}, "Debes seleccionar al menos un día y horario disponible en la planilla."
+
+    try:
+        data = json.loads(texto)
+    except (ValueError, TypeError):
+        return {}, "No se pudo leer la planilla de disponibilidad horaria."
+
+    if not isinstance(data, dict):
+        return {}, "Formato de disponibilidad horaria inválido."
+
+    planilla_limpia: dict[str, list[dict[str, str]]] = {}
+    for dia in DIAS_SEMANA_ORDEN:
+        bloques = data.get(dia)
+        if not isinstance(bloques, list) or not bloques:
+            continue
+
+        bloques_validos = []
+        for bloque in bloques:
+            if not isinstance(bloque, dict):
+                continue
+            inicio = (bloque.get("inicio") or "").strip()
+            fin = (bloque.get("fin") or "").strip()
+            if not inicio or not fin:
+                return {}, f"En {dia}, debes indicar tanto la hora de inicio como la hora de término."
+            if fin <= inicio:
+                return {}, f"En {dia}, la hora de término ({fin}) debe ser posterior a la hora de inicio ({inicio})."
+            bloques_validos.append({"inicio": inicio, "fin": fin})
+
+        if bloques_validos:
+            planilla_limpia[dia] = bloques_validos
+
+    if not planilla_limpia:
+        return {}, "Debes activar al menos un día de la semana con su horario disponible."
+
+    return planilla_limpia, None
+
+
+def _parsear_planilla_portal(raw_text: str) -> dict[str, list[dict[str, str]]]:
+    base = {dia: [] for dia in DIAS_SEMANA_ORDEN}
+    if not raw_text:
+        return base
+    try:
+        data = json.loads(raw_text)
+    except (ValueError, TypeError):
+        return base
+    if not isinstance(data, dict):
+        return base
+
+    for dia in DIAS_SEMANA_ORDEN:
+        bloques = data.get(dia)
+        if isinstance(bloques, list):
+            limpios = []
+            for bloque in bloques:
+                if isinstance(bloque, dict):
+                    inicio = (bloque.get("inicio") or "").strip()
+                    fin = (bloque.get("fin") or "").strip()
+                    if inicio or fin:
+                        limpios.append({"inicio": inicio, "fin": fin})
+            base[dia] = limpios
+    return base
+
+
+def _planilla_inicial_para_template(valor_guardado: str) -> str:
+    texto = (valor_guardado or "").strip()
+    if not texto:
+        return "{}"
+    try:
+        data = json.loads(texto)
+        if isinstance(data, dict):
+            return json.dumps(data, ensure_ascii=False)
+    except (ValueError, TypeError):
+        pass
+    return "{}"
+
+
+def _generar_username_desde_rut(rut_normalizado: str, email: str = "") -> str:
+    base = (rut_normalizado or "").strip()
+    if not base:
+        base = (email.split("@")[0] if "@" in email else "voluntario").strip()
+    if not User.objects.filter(username__iexact=base).exists():
+        return base
+    contador = 2
+    while User.objects.filter(username__iexact=f"{base}_{contador}").exists():
+        contador += 1
+    return f"{base}_{contador}"
+
+
+def _crear_usuario_voluntario(
+    rut_normalizado: str,
+    nombres: str,
+    apellidos: str,
+    email: str,
+    password: str,
+    telefono: str = "",
+):
+    rol_voluntario = Rol.objects.filter(codigo__iexact="VOLUNTARIO").first()
+    if not rol_voluntario:
+        rol_voluntario, _ = Rol.objects.get_or_create(
+            codigo="VOLUNTARIO",
+            defaults={
+                "nombre": "Voluntario",
+                "descripcion": "Rol para voluntarios inscritos en PRO-12.",
+                "mfa_obligatorio": True,
+                "activo": True,
+            },
+        )
+
+    username = _generar_username_desde_rut(rut_normalizado, email=email)
+    usuario = User(
+        username=username,
+        rut=rut_normalizado,
+        email=(email or "").strip().lower(),
+        first_name=(nombres or "").strip(),
+        last_name=(apellidos or "").strip(),
+        rol=rol_voluntario,
+        is_active=True,
+    )
+    usuario.set_password(password)
+    if telefono:
+        usuario.telefono = telefono
+    usuario.save()
+    return usuario
+
+
+@require_http_methods(["GET", "POST"])
+def inscribirse_voluntario_view(request):
+    """
+    Formulario público para inscribirse como voluntario creando su cuenta y contraseña,
+    con selección de especialidad, planilla semanal flexible de días y bloques horarios,
+    tipo de documento, título, archivo, vencimiento y verificación anti-bot.
+    """
+    registrado = False
+    usuario_creado_username = ""
+    error = None
+    form_data = {}
+    planilla_json_inicial = "{}"
+    opciones_tipo_doc = _obtener_opciones_tipo_documento()
+
+    if request.method == "POST":
+        especialidad_sel = (request.POST.get("especialidad") or "").strip()
+        especialidad_otra = (request.POST.get("especialidad_otra") or "").strip()
+        especialidad_final = especialidad_otra if especialidad_sel == "Otra" else especialidad_sel
+
+        tipo_doc_sel = (request.POST.get("tipo_documento_seleccion") or DocumentoVoluntario.TipoDocumento.OTRO).strip()
+        tipo_otro_texto = (request.POST.get("tipo_otro_especificado") or "").strip()
+        titulo_doc_ingresado = (request.POST.get("titulo_documento") or "").strip()
+
+        password = request.POST.get("password") or ""
+        password_confirm = request.POST.get("password_confirm") or ""
+
+        fecha_venc_raw = (request.POST.get("fecha_vencimiento") or "").strip()
+        fecha_vencimiento = None
+        if fecha_venc_raw:
+            try:
+                fecha_vencimiento = date.fromisoformat(fecha_venc_raw)
+            except ValueError:
+                error = "La fecha de vencimiento del documento no es válida."
+
+        planilla_raw = request.POST.get("disponibilidad_planilla_json") or "{}"
+        planilla_limpia, error_planilla = _parsear_planilla_disponibilidad(planilla_raw)
+        planilla_json_inicial = json.dumps(planilla_limpia, ensure_ascii=False) if planilla_limpia else planilla_raw
+
+        form_data = {
+            "rut": (request.POST.get("rut") or "").strip(),
+            "nombres": (request.POST.get("nombres") or "").strip(),
+            "apellidos": (request.POST.get("apellidos") or "").strip(),
+            "email": (request.POST.get("email") or "").strip(),
+            "telefono": (request.POST.get("telefono") or "").strip(),
+            "comuna": (request.POST.get("comuna") or "").strip(),
+            "especialidad": especialidad_sel,
+            "especialidad_otra": especialidad_otra,
+            "contacto_emergencia": (request.POST.get("contacto_emergencia") or "").strip(),
+            "tipo_documento_seleccion": tipo_doc_sel,
+            "tipo_otro_especificado": tipo_otro_texto,
+            "titulo_documento": titulo_doc_ingresado,
+            "fecha_vencimiento": fecha_venc_raw,
+        }
+
+        honeypot = (request.POST.get("sitio_web_oculto") or "").strip()
+        no_soy_robot = request.POST.get("no_soy_robot") == "on"
+        archivo_doc = request.FILES.get("archivo_documento")
+
+        if error:
+            pass
+        elif honeypot:
+            error = "No se pudo validar el envío del formulario."
+        elif not form_data["rut"] or not form_data["nombres"] or not form_data["apellidos"]:
+            error = "Debes completar RUT, nombres y apellidos."
+        elif not password or not password_confirm:
+            error = "Debes crear y confirmar tu contraseña para iniciar sesión."
+        elif password != password_confirm:
+            error = "Las contraseñas ingresadas no coinciden."
+        elif not especialidad_final:
+            error = "Debes seleccionar o indicar tu especialidad o área de apoyo."
+        elif error_planilla:
+            error = error_planilla
+        elif tipo_doc_sel == DocumentoVoluntario.TipoDocumento.OTRO and not tipo_otro_texto:
+            error = "Al seleccionar 'Otro Documento', debes escribir qué tipo de documento es."
+        elif not titulo_doc_ingresado:
+            error = "Debes indicar el nombre o título del documento."
+        elif not archivo_doc:
+            error = "Debes adjuntar el documento (PDF, PNG o JPG, máx. 5 MB)."
+        elif not no_soy_robot:
+            error = "Debes marcar la casilla 'No soy un robot' para confirmar y enviar tu inscripción."
+        else:
+            try:
+                rut_normalizado = normalizar_rut(form_data["rut"])
+                validar_rut_chileno(rut_normalizado)
+                validar_archivo_documento(archivo_doc)
+                validate_password(password)
+            except ValidationError as exc:
+                error = " ".join(exc.messages)
+            else:
+                if Voluntario.objects.filter(rut=rut_normalizado).exists():
+                    error = "Ya existe un voluntario registrado con ese RUT."
+                elif User.objects.filter(rut__iexact=rut_normalizado).exists():
+                    error = "Ya existe una cuenta de usuario registrada con ese RUT."
+                else:
+                    with transaction.atomic():
+                        usuario_vol = _crear_usuario_voluntario(
+                            rut_normalizado=rut_normalizado,
+                            nombres=form_data["nombres"],
+                            apellidos=form_data["apellidos"],
+                            email=form_data["email"],
+                            password=password,
+                            telefono=form_data["telefono"],
+                        )
+
+                        disponibilidad_serializada = json.dumps(planilla_limpia, ensure_ascii=False)
+                        voluntario = Voluntario(
+                            usuario=usuario_vol,
+                            rut=rut_normalizado,
+                            nombres=form_data["nombres"],
+                            apellidos=form_data["apellidos"],
+                            email=form_data["email"],
+                            comuna=form_data["comuna"],
+                            especialidad=especialidad_final,
+                            disponibilidad_horaria=disponibilidad_serializada,
+                            estado=Voluntario.Estado.INACTIVO,
+                            disponible_para_convocatoria=False,
+                            telefono=form_data["telefono"],
+                            contacto_emergencia=form_data["contacto_emergencia"],
+                        )
+                        voluntario.save()
+
+                        if tipo_doc_sel.startswith("CAT:"):
+                            cat_nombre = tipo_doc_sel.split(":", 1)[1].strip()
+                            tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.LICENCIA
+                            titulo_final = f"[{cat_nombre}] {titulo_doc_ingresado}".strip()
+                        elif tipo_doc_sel == DocumentoVoluntario.TipoDocumento.OTRO:
+                            tipo_doc_modelo = DocumentoVoluntario.TipoDocumento.OTRO
+                            titulo_final = f"[Tipo: {tipo_otro_texto}] {titulo_doc_ingresado}".strip()
+                        else:
+                            tipo_doc_modelo = (
+                                tipo_doc_sel
+                                if tipo_doc_sel in DocumentoVoluntario.TipoDocumento.values
+                                else DocumentoVoluntario.TipoDocumento.OTRO
+                            )
+                            titulo_final = titulo_doc_ingresado
+
+                        documento = DocumentoVoluntario(
+                            voluntario=voluntario,
+                            tipo_documento=tipo_doc_modelo,
+                            titulo=titulo_final,
+                            archivo=archivo_doc,
+                            fecha_emision=timezone.localdate(),
+                            fecha_vencimiento=fecha_vencimiento,
+                            estado=DocumentoVoluntario.EstadoRevision.PENDIENTE,
+                            observaciones="Adjuntado en inscripción pública; pendiente de validación por gestión.",
+                        )
+                        documento.save()
+
+                    registrar_evento(
+                        request=request,
+                        accion=AccionAuditoria.SUBIDA_DOCUMENTO,
+                        modelo_afectado="Voluntario",
+                        objeto_id=voluntario.pk,
+                        detalle=(
+                            f"Inscripción pública con cuenta '{usuario_vol.username}' pendiente de validación: "
+                            f"{voluntario.rut} ({voluntario.nombre_completo}), especialidad '{especialidad_final}', "
+                            f"disponibilidad '{formatear_disponibilidad_legible(disponibilidad_serializada)}', "
+                            f"documento '{documento.titulo}'."
+                        ),
+                    )
+                    registrado = True
+                    usuario_creado_username = usuario_vol.username
+                    form_data = {}
+                    planilla_json_inicial = "{}"
+
+    return render(
+        request,
+        "volunteers/inscribirse_voluntario.html",
+        {
+            "comunas": CHOICES_COMUNAS,
+            "especialidades": ESPECIALIDADES_APOYO,
+            "dias_semana": DIAS_SEMANA_ORDEN,
+            "opciones_tipo_doc": opciones_tipo_doc,
+            "registrado": registrado,
+            "usuario_creado_username": usuario_creado_username,
+            "error": error,
+            "form_data": form_data,
+            "planilla_json_inicial": planilla_json_inicial,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def actualizar_disponibilidad_view(request, pk: int):
+    """Permite al voluntario autenticado o a un gestor actualizar su planilla semanal de horarios."""
+    voluntario = get_object_or_404(Voluntario, pk=pk)
+    if not _puede_acceder_ficha(request.user, voluntario):
+        raise PermissionDenied("No tienes permisos para modificar la disponibilidad de esta ficha.")
+
+    planilla_raw = request.POST.get("disponibilidad_planilla_json") or "{}"
+    planilla_limpia, error_planilla = _parsear_planilla_disponibilidad(planilla_raw)
+    if error_planilla:
+        messages.error(request, error_planilla)
+        return redirect("volunteers:detalle", pk=voluntario.pk)
+
+    disponible_conv = request.POST.get("disponible_para_convocatoria") == "on"
+    disponibilidad_serializada = json.dumps(planilla_limpia, ensure_ascii=False)
+
+    voluntario.disponibilidad_horaria = disponibilidad_serializada
+    voluntario.disponible_para_convocatoria = disponible_conv
+    voluntario.save(
+        update_fields=["disponibilidad_horaria", "disponible_para_convocatoria", "fecha_actualizacion"]
+    )
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.ESTADO_ASIGNACION,
+        modelo_afectado="Voluntario",
+        objeto_id=voluntario.pk,
+        detalle=(
+            f"Disponibilidad actualizada para {voluntario.rut}: "
+            f"'{formatear_disponibilidad_legible(disponibilidad_serializada)}' "
+            f"(convocatoria={disponible_conv})."
+        ),
+    )
+    messages.success(request, "Tu planilla de disponibilidad horaria fue actualizada correctamente.")
+    return redirect("volunteers:detalle", pk=voluntario.pk)
 
 
 @login_required
@@ -54,7 +453,14 @@ def lista_voluntarios_view(request):
             | queryset.filter(nombres__icontains=q)
             | queryset.filter(apellidos__icontains=q)
             | queryset.filter(especialidad__icontains=q)
+            | queryset.filter(disponibilidad_horaria__icontains=q)
         )
+
+    pendientes_validacion_qs = (
+        Voluntario.objects.prefetch_related("documentos")
+        .filter(estado=Voluntario.Estado.INACTIVO)
+        .order_by("-fecha_actualizacion")
+    )
 
     return render(
         request,
@@ -64,6 +470,9 @@ def lista_voluntarios_view(request):
             "estado_filtro": estado_filtro,
             "q": q,
             "estados": Voluntario.Estado.choices,
+            "pendientes_validacion": list(pendientes_validacion_qs[:10]),
+            "total_pendientes_validacion": pendientes_validacion_qs.count(),
+            "es_admin": _es_admin(request.user),
         },
     )
 
@@ -82,6 +491,9 @@ def detalle_voluntario_view(request, pk: int):
             "voluntario": voluntario,
             "documentos": voluntario.documentos.all(),
             "es_gestor": _es_rol_gestor(request.user),
+            "es_admin": _es_admin(request.user),
+            "dias_semana": DIAS_SEMANA_ORDEN,
+            "planilla_json_inicial": _planilla_inicial_para_template(voluntario.disponibilidad_horaria),
         },
     )
 
@@ -184,20 +596,26 @@ def revisar_documento_view(request, doc_id: int):
         documento.observaciones = observaciones
     documento.save(update_fields=["estado", "revisado_por", "fecha_revision", "observaciones"])
 
+    voluntario = documento.voluntario
+    if nuevo_estado == DocumentoVoluntario.EstadoRevision.APROBADO and voluntario.estado == Voluntario.Estado.INACTIVO:
+        voluntario.estado = Voluntario.Estado.ACTIVO
+        voluntario.disponible_para_convocatoria = True
+        voluntario.save(update_fields=["estado", "disponible_para_convocatoria"])
+
     registrar_evento(
         request=request,
         accion=AccionAuditoria.REVISION_DOCUMENTO,
         modelo_afectado="DocumentoVoluntario",
         objeto_id=documento.pk,
-        detalle=f"Documento '{documento.titulo}' ({documento.voluntario.rut}) -> {nuevo_estado}. Obs: {observaciones or '-'}",
-        metadatos={"nuevo_estado": nuevo_estado, "voluntario_rut": documento.voluntario.rut},
+        detalle=f"Documento '{documento.titulo}' ({voluntario.rut}) -> {nuevo_estado}. Obs: {observaciones or '-'}",
+        metadatos={"nuevo_estado": nuevo_estado, "voluntario_rut": voluntario.rut},
     )
 
     messages.success(
         request,
         f"Documento '{documento.titulo}' marcado como {documento.get_estado_display()}.",
     )
-    return redirect("volunteers:detalle", pk=documento.voluntario.pk)
+    return redirect("volunteers:detalle", pk=voluntario.pk)
 
 
 @login_required
@@ -231,3 +649,318 @@ def descargar_documento_view(request, doc_id: int):
     response["Content-Disposition"] = f'inline; filename="{nombre_archivo}"'
     response["X-Content-Type-Options"] = "nosniff"
     return response
+
+
+@login_required
+@require_http_methods(["GET"])
+def mi_portal_voluntario_view(request):
+    """
+    Portal personal del voluntario autenticado con 4 pestañas:
+    - convocatorias: ver y aceptar/rechazar convocatorias propias
+    - disponibilidad: editar disponibilidad general y planilla horaria semanal
+    - documentos: subir, editar y eliminar documentos propios
+    - metricas: operativos asistidos, rechazados/cancelados y pendientes
+    """
+    voluntario = (
+        Voluntario.objects.select_related("usuario")
+        .prefetch_related("documentos", "asignaciones_operativos__operativo")
+        .filter(usuario=request.user)
+        .first()
+    )
+    if not voluntario:
+        if _es_rol_gestor(request.user):
+            messages.error(
+                request,
+                "No se encontró registro de voluntario asociado a esta cuenta de gestión.",
+            )
+            return redirect("missions:lista")
+
+        logout(request)
+        messages.error(
+            request,
+            "No se encontró registro de voluntario asociado a tu cuenta.",
+        )
+        return redirect("accounts:login")
+
+    tab = (request.GET.get("tab") or "convocatorias").strip().lower()
+    if tab not in {"convocatorias", "disponibilidad", "documentos", "metricas"}:
+        tab = "convocatorias"
+
+    asignaciones = list(
+        AsignacionOperativo.objects.filter(voluntario=voluntario)
+        .select_related("operativo")
+        .order_by("-operativo__fecha_inicio", "-fecha_asignacion")
+    )
+
+    convocatorias_pendientes = [
+        a for a in asignaciones if a.estado == AsignacionOperativo.EstadoAsignacion.CONVOCADO
+    ]
+    convocatorias_confirmadas = [
+        a for a in asignaciones if a.estado == AsignacionOperativo.EstadoAsignacion.CONFIRMADO
+    ]
+    operativos_asistidos = [
+        a for a in asignaciones if a.estado == AsignacionOperativo.EstadoAsignacion.ASISTIO
+    ]
+    operativos_rechazados_o_baja = [
+        a for a in asignaciones if a.estado == AsignacionOperativo.EstadoAsignacion.BAJA
+    ]
+    operativos_cancelados_fundacion = [
+        a
+        for a in asignaciones
+        if a.operativo.estado == Operativo.EstadoOperativo.CANCELADO
+        and a.estado != AsignacionOperativo.EstadoAsignacion.BAJA
+    ]
+
+    metricas = {
+        "total_convocatorias": len(asignaciones),
+        "pendientes": len(convocatorias_pendientes),
+        "confirmados": len(convocatorias_confirmadas),
+        "asistidos": len(operativos_asistidos),
+        "rechazados_o_baja": len(operativos_rechazados_o_baja),
+        "cancelados_operativo": len(operativos_cancelados_fundacion),
+    }
+
+    planilla = _parsear_planilla_portal(voluntario.disponibilidad_horaria)
+    filas_disponibilidad = []
+    for dia in DIAS_SEMANA_ORDEN:
+        bloques = planilla.get(dia) or []
+        primer_bloque = bloques[0] if bloques else {"inicio": "", "fin": ""}
+        filas_disponibilidad.append(
+            {
+                "dia": dia,
+                "activo": len(bloques) > 0,
+                "inicio": primer_bloque.get("inicio", ""),
+                "fin": primer_bloque.get("fin", ""),
+            }
+        )
+
+    documentos = list(voluntario.documentos.order_by("-fecha_subida"))
+    form_documento = DocumentoVoluntarioForm()
+
+    return render(
+        request,
+        "volunteers/mi_portal.html",
+        {
+            "voluntario": voluntario,
+            "es_gestor": _es_rol_gestor(request.user),
+            "tab": tab,
+            "asignaciones": asignaciones,
+            "convocatorias_pendientes": convocatorias_pendientes,
+            "convocatorias_confirmadas": convocatorias_confirmadas,
+            "operativos_asistidos": operativos_asistidos,
+            "operativos_rechazados_o_baja": operativos_rechazados_o_baja,
+            "operativos_cancelados_fundacion": operativos_cancelados_fundacion,
+            "metricas": metricas,
+            "filas_disponibilidad": filas_disponibilidad,
+            "documentos": documentos,
+            "form_documento": form_documento,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def actualizar_disponibilidad_portal_view(request):
+    """Permite al voluntario actualizar su disponibilidad general y bloques horarios semanales."""
+    voluntario = get_object_or_404(Voluntario, usuario=request.user)
+    disponible_general = request.POST.get("disponible_para_convocatoria") == "on"
+
+    nueva_planilla = {}
+    for dia in DIAS_SEMANA_ORDEN:
+        activo = request.POST.get(f"dia_activo_{dia}") == "on"
+        inicio = (request.POST.get(f"hora_inicio_{dia}") or "").strip()
+        fin = (request.POST.get(f"hora_fin_{dia}") or "").strip()
+        if activo:
+            nueva_planilla[dia] = [{"inicio": inicio, "fin": fin}]
+        else:
+            nueva_planilla[dia] = []
+
+    voluntario.disponible_para_convocatoria = disponible_general
+    voluntario.disponibilidad_horaria = json.dumps(nueva_planilla, ensure_ascii=False)
+    voluntario.save(
+        update_fields=["disponibilidad_horaria", "disponible_para_convocatoria", "fecha_actualizacion"]
+    )
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.ESTADO_ASIGNACION,
+        modelo_afectado="Voluntario",
+        objeto_id=voluntario.pk,
+        detalle=(
+            f"Voluntario {voluntario.rut} actualizó su disponibilidad en portal "
+            f"(disponible_para_convocatoria={disponible_general})."
+        ),
+    )
+    messages.success(request, "Tu disponibilidad para convocatorias fue guardada correctamente.")
+    return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
+
+
+@login_required
+@require_http_methods(["POST"])
+def subir_documento_portal_view(request):
+    """Permite al voluntario subir un nuevo documento de acreditación en su portal."""
+    voluntario = get_object_or_404(Voluntario, usuario=request.user)
+    form = DocumentoVoluntarioForm(request.POST, request.FILES)
+    if form.is_valid():
+        doc = form.save(commit=False)
+        doc.voluntario = voluntario
+        doc.estado = DocumentoVoluntario.EstadoRevision.PENDIENTE
+        doc.observaciones = ""
+        doc.revisado_por = None
+        doc.fecha_revision = None
+        doc.save()
+
+        registrar_evento(
+            request=request,
+            accion=AccionAuditoria.SUBIDA_DOCUMENTO,
+            modelo_afectado="DocumentoVoluntario",
+            objeto_id=doc.pk,
+            detalle=f"Voluntario {voluntario.rut} subió documento '{doc.titulo}' desde su portal.",
+        )
+        messages.success(
+            request,
+            f"Documento '{doc.titulo}' subido. Quedará en estado Pendiente de revisión.",
+        )
+    else:
+        for _, errores in form.errors.items():
+            for err in errores:
+                messages.error(request, err)
+
+    return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+
+
+@login_required
+@require_http_methods(["POST"])
+def editar_documento_portal_view(request, doc_id: int):
+    """Permite al voluntario editar título, fechas o reemplazar el archivo de un documento propio."""
+    voluntario = get_object_or_404(Voluntario, usuario=request.user)
+    doc = get_object_or_404(DocumentoVoluntario, pk=doc_id, voluntario=voluntario)
+
+    titulo = (request.POST.get("titulo") or "").strip()
+    fecha_emision_raw = (request.POST.get("fecha_emision") or "").strip() or None
+    fecha_venc_raw = (request.POST.get("fecha_vencimiento") or "").strip() or None
+    nuevo_archivo = request.FILES.get("archivo")
+
+    if not titulo:
+        messages.error(request, "El título del documento no puede quedar vacío.")
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+
+    if nuevo_archivo:
+        try:
+            validar_archivo_documento(nuevo_archivo)
+        except ValidationError as exc:
+            messages.error(request, " ".join(exc.messages))
+            return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+        if doc.archivo:
+            doc.archivo.delete(save=False)
+        doc.archivo = nuevo_archivo
+
+    doc.titulo = titulo[:150]
+    doc.fecha_emision = fecha_emision_raw
+    doc.fecha_vencimiento = fecha_venc_raw
+    doc.estado = DocumentoVoluntario.EstadoRevision.PENDIENTE
+    doc.observaciones = ""
+    doc.revisado_por = None
+    doc.fecha_revision = None
+
+    try:
+        doc.full_clean()
+        doc.save()
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.SUBIDA_DOCUMENTO,
+        modelo_afectado="DocumentoVoluntario",
+        objeto_id=doc.pk,
+        detalle=f"Voluntario {voluntario.rut} editó documento '{doc.titulo}' desde su portal.",
+    )
+    messages.success(request, f"Documento '{doc.titulo}' actualizado y enviado a revisión.")
+    return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+
+
+@login_required
+@require_http_methods(["POST"])
+def eliminar_documento_portal_view(request, doc_id: int):
+    """Permite al voluntario eliminar un documento propio de su portal."""
+    voluntario = get_object_or_404(Voluntario, usuario=request.user)
+    doc = get_object_or_404(DocumentoVoluntario, pk=doc_id, voluntario=voluntario)
+
+    titulo = doc.titulo
+    if doc.archivo:
+        doc.archivo.delete(save=False)
+    doc.delete()
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.SUBIDA_DOCUMENTO,
+        modelo_afectado="DocumentoVoluntario",
+        objeto_id=doc_id,
+        detalle=f"Voluntario {voluntario.rut} eliminó documento '{titulo}' desde su portal.",
+    )
+    messages.success(request, f"Documento '{titulo}' eliminado de tu perfil.")
+    return redirect(f"{reverse('volunteers:mi_portal')}?tab=documentos")
+
+
+@login_required
+@roles_requeridos("ADMIN")
+@require_http_methods(["POST"])
+@transaction.atomic
+def eliminar_voluntario_admin_view(request, pk: int):
+    """
+    Elimina o da de baja a un voluntario desde el rol Administrador.
+    Si tiene historial en operativos, conserva la trazabilidad marcándolo INACTIVO y no disponible;
+    si no tiene historial, elimina el registro de Voluntario.
+    """
+    if not _es_admin(request.user):
+        raise PermissionDenied("Solo el rol ADMIN puede eliminar o dar de baja voluntarios.")
+
+    voluntario = get_object_or_404(Voluntario, pk=pk)
+    nombre_completo = voluntario.nombre_completo
+    rut_vol = voluntario.rut
+    tiene_historial = AsignacionOperativo.objects.filter(voluntario=voluntario).exists()
+
+    if tiene_historial:
+        AsignacionOperativo.objects.filter(
+            voluntario=voluntario,
+            estado=AsignacionOperativo.EstadoAsignacion.CONVOCADO,
+        ).update(
+            estado=AsignacionOperativo.EstadoAsignacion.BAJA,
+            fecha_respuesta=timezone.now(),
+            observaciones="Baja administrativa de voluntario con historial operativo.",
+        )
+        voluntario.estado = Voluntario.Estado.INACTIVO
+        voluntario.disponible_para_convocatoria = False
+        voluntario.save(
+            update_fields=["estado", "disponible_para_convocatoria", "fecha_actualizacion"]
+        )
+
+        registrar_evento(
+            request=request,
+            accion=AccionAuditoria.ESTADO_ASIGNACION,
+            modelo_afectado="Voluntario",
+            objeto_id=pk,
+            detalle=(
+                f"ADMIN {request.user} dio de baja a {nombre_completo} ({rut_vol}) "
+                f"conservando historial de operativos."
+            ),
+        )
+        messages.warning(
+            request,
+            f"Voluntario '{nombre_completo}' tiene historial de operativos: se marcó como INACTIVO "
+            f"y no disponible para futuras convocatorias.",
+        )
+    else:
+        voluntario.delete()
+        registrar_evento(
+            request=request,
+            accion=AccionAuditoria.ESTADO_ASIGNACION,
+            modelo_afectado="Voluntario",
+            objeto_id=pk,
+            detalle=f"ADMIN {request.user} eliminó definitivamente a {nombre_completo} ({rut_vol}) sin historial.",
+        )
+        messages.success(request, f"Voluntario '{nombre_completo}' eliminado correctamente.")
+
+    return redirect("volunteers:lista")

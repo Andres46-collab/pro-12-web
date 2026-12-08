@@ -5,22 +5,89 @@
 {% block content %}
   <div class="page-header">
     <div>
-      <h1 class="page-title">Operativos y Emergencias Comunitarias</h1>
-      <p class="page-subtitle">Coordinación territorial, cupos disponibles y convocatoria filtrada por distancia.</p>
+      <h1 class="page-title">
+        {% if es_gestor %}
+          Coordinación de Operativos
+        {% else %}
+          Operativos Disponibles
+        {% endif %}
+      </h1>
+      <p class="page-subtitle">
+        {% if es_gestor %}
+          Planificación, convocatoria automática por requisitos/FIFO y seguimiento de asignaciones.
+        {% else %}
+          Consulta los operativos activos y planificados de la fundación.
+        {% endif %}
+      </p>
     </div>
-    {% if es_gestor %}
-      <div class="action-row">
+    <div class="action-row">
+      {% if es_gestor %}
         <a class="btn btn-orange" href="{% url 'missions:crear' %}">+ Nuevo Operativo</a>
         <a class="btn btn-secondary" href="{% url 'volunteers:lista' %}">Ver Voluntarios</a>
-      </div>
-    {% endif %}
+      {% else %}
+        <a class="btn btn-secondary" href="{% url 'volunteers:mi_portal' %}">Volver a Mi Portal</a>
+      {% endif %}
+    </div>
   </div>
+
+  {% if es_gestor %}
+    <div class="card" style="border-left: 5px solid var(--brand-orange);">
+      <div class="page-header" style="margin-bottom: 10px;">
+        <div>
+          <h2 class="card-title" style="margin-bottom: 4px;">
+            Solicitudes de Ayuda Pendientes
+            <span class="pill pill-warn">{{ total_nuevas_solicitudes }}</span>
+          </h2>
+          <p class="page-subtitle">Abre una solicitud para analizarla, levantar un operativo o rechazarla con respuesta por correo.</p>
+        </div>
+      </div>
+
+      {% if nuevas_solicitudes %}
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Solicitante</th>
+                <th>Teléfono / Correo</th>
+                <th>Comuna y Sector</th>
+                <th>Tipo de Ayuda</th>
+                <th>Estado</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for sol in nuevas_solicitudes %}
+                <tr>
+                  <td><strong>{{ sol.nombre_solicitante }}</strong></td>
+                  <td>
+                    {{ sol.telefono }}
+                    {% if sol.correo %}<br><span class="page-subtitle">{{ sol.correo }}</span>{% endif %}
+                  </td>
+                  <td>{{ sol.comuna }} · {{ sol.direccion_o_sector }}</td>
+                  <td>
+                    <strong>{{ sol.tipo_ayuda }}</strong>
+                    <div class="page-subtitle">{{ sol.detalle|truncatechars:100 }}</div>
+                  </td>
+                  <td><span class="pill pill-warn">{{ sol.get_estado_display }}</span></td>
+                  <td>
+                    <a class="btn" href="{% url 'missions:detalle_solicitud' sol.pk %}">Abrir / Analizar</a>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="page-subtitle" style="margin: 0;">No hay solicitudes de ayuda pendientes de análisis.</p>
+      {% endif %}
+    </div>
+  {% endif %}
 
   <div class="card">
     <form method="get" class="action-row">
       <input type="text" name="q" value="{{ q }}" placeholder="Buscar por título, comuna o sector">
       <select name="estado">
-        <option value="">Todos los estados</option>
+        <option value="">Activos / en curso / planificados</option>
         {% for valor, etiqueta in estados %}
           <option value="{{ valor }}" {% if estado_filtro == valor %}selected{% endif %}>{{ etiqueta }}</option>
         {% endfor %}
@@ -31,7 +98,7 @@
   </div>
 
   <div class="card">
-    <h2 class="card-title">Operativos Registrados</h2>
+    <h2 class="card-title">Operativos Activos y Planificados</h2>
     <div class="table-wrap">
       <table>
         <thead>
@@ -41,7 +108,7 @@
             <th>Comuna</th>
             <th>Radio</th>
             <th>Inicio</th>
-            <th>Cupos</th>
+            <th>Cupos (FIFO)</th>
             <th>Estado</th>
             <th>Acciones</th>
           </tr>
@@ -50,21 +117,106 @@
           {% for op in operativos %}
             <tr>
               <td><strong>{{ op.titulo }}</strong></td>
-              <td><span class="pill">{{ op.get_tipo_display }}</span></td>
+              <td>{{ op.get_tipo_display }}</td>
               <td>{{ op.comuna }}</td>
               <td>{{ op.radio_maximo_km }} km</td>
               <td>{{ op.fecha_inicio }}</td>
-              <td><strong>{{ op.cupos_ocupados }}</strong> / {{ op.cupo_voluntarios }}</td>
-              <td><span class="pill pill-ok">{{ op.get_estado_display }}</span></td>
-              <td><a class="btn" href="{% url 'missions:detalle' op.pk %}">Ver / Convocar</a></td>
+              <td>{{ op.cupos_ocupados }} / {{ op.cupo_voluntarios }} ({{ op.cupos_disponibles }} disp.)</td>
+              <td><span class="pill">{{ op.get_estado_display }}</span></td>
+              <td class="action-row">
+                <a class="btn" href="{% url 'missions:detalle' op.pk %}">
+                  {% if es_gestor %}Gestionar{% else %}Ver detalle{% endif %}
+                </a>
+                {% if es_gestor %}
+                  <a class="btn btn-secondary" href="{% url 'missions:editar' op.pk %}">Editar operativo</a>
+                {% endif %}
+              </td>
             </tr>
           {% empty %}
             <tr>
-              <td colspan="8">No hay operativos registrados todavía.</td>
+              <td colspan="8">No hay operativos registrados que coincidan con el filtro.</td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
   </div>
+
+  {% if es_gestor %}
+    <div class="card" style="border-left: 5px solid #dc2626;">
+      <h2 class="card-title">Operativos Cancelados y Solicitudes Rechazadas</h2>
+      <p class="page-subtitle">
+        Operativos cancelados (con opción para editar y volver a activar) y solicitudes rechazadas con respuesta enviada.
+      </p>
+
+      <h3 style="margin: 12px 0 8px;">Operativos Cancelados</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Título</th>
+              <th>Comuna</th>
+              <th>Inicio</th>
+              <th>Estado</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for op in operativos_cancelados %}
+              <tr>
+                <td><strong>{{ op.titulo }}</strong></td>
+                <td>{{ op.comuna }} · {{ op.direccion_o_sector }}</td>
+                <td>{{ op.fecha_inicio }}</td>
+                <td><span class="pill pill-bad">{{ op.get_estado_display }}</span></td>
+                <td class="action-row">
+                  <a class="btn btn-secondary" href="{% url 'missions:editar' op.pk %}">Editar operativo</a>
+                  <a class="btn" href="{% url 'missions:detalle' op.pk %}">Ver detalle</a>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="5">No hay operativos cancelados.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 style="margin: 18px 0 8px;">Solicitudes de Ayuda Rechazadas / Fuera de Alcance</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Solicitante</th>
+              <th>Correo</th>
+              <th>Comuna y Tipo</th>
+              <th>Respuesta Enviada</th>
+              <th>Motivo</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sol in solicitudes_rechazadas %}
+              <tr>
+                <td><strong>{{ sol.nombre_solicitante }}</strong></td>
+                <td>{{ sol.correo|default:"Sin correo" }}</td>
+                <td>{{ sol.comuna }} · {{ sol.tipo_ayuda }}</td>
+                <td>{% if sol.respuesta_enviada %}Sí{% else %}No{% endif %}</td>
+                <td>{{ sol.motivo_respuesta|truncatechars:120 }}</td>
+                <td>
+                  <a class="btn btn-secondary" href="{% url 'missions:detalle_solicitud' sol.pk %}">Ver / Reabrir</a>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="6">No hay solicitudes rechazadas.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
 {% endblock %}
+```[cite: 22]
+

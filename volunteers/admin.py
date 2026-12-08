@@ -1,11 +1,24 @@
 """
-Configuración del panel administrativo para 'volunteers'.
-Excluye campos cifrados en crudo para proteger datos sensibles.
+Configuración del Django Admin para el módulo 'volunteers' de PRO-12.
 """
 
 from django.contrib import admin
 
-from volunteers.models import DocumentoVoluntario, Voluntario
+from volunteers.models import CategoriaDocumento, DocumentoVoluntario, Voluntario
+
+
+@admin.register(CategoriaDocumento)
+class CategoriaDocumentoAdmin(admin.ModelAdmin):
+    list_display = ("nombre", "activa", "fecha_creacion")
+    list_filter = ("activa",)
+    search_fields = ("nombre",)
+
+
+class DocumentoVoluntarioInline(admin.TabularInline):
+    model = DocumentoVoluntario
+    extra = 0
+    fields = ("titulo", "tipo_documento", "estado", "fecha_vencimiento", "archivo")
+    readonly_fields = ("fecha_subida",)
 
 
 @admin.register(Voluntario)
@@ -16,13 +29,12 @@ class VoluntarioAdmin(admin.ModelAdmin):
         "especialidad",
         "comuna",
         "estado",
-        "fecha_ingreso",
+        "disponible_para_convocatoria",
+        "tiene_documentacion_vigente",
     )
-    list_filter = ("estado", "comuna", "especialidad")
-    search_fields = ("rut", "nombres", "apellidos", "email", "especialidad")
-    ordering = ("apellidos", "nombres")
-    readonly_fields = ("fecha_actualizacion",)
-    exclude = ("telefono_cifrado", "contacto_emergencia_cifrado")
+    list_filter = ("estado", "disponible_para_convocatoria", "comuna")
+    search_fields = ("rut", "nombres", "apellidos", "especialidad", "email")
+    inlines = [DocumentoVoluntarioInline]
 
 
 @admin.register(DocumentoVoluntario)
@@ -33,9 +45,7 @@ class DocumentoVoluntarioAdmin(admin.ModelAdmin):
         "tipo_documento",
         "estado",
         "fecha_vencimiento",
-        "fecha_subida",
+        "revisado_por",
     )
-    list_filter = ("estado", "tipo_documento", "fecha_vencimiento")
+    list_filter = ("estado", "tipo_documento")
     search_fields = ("titulo", "voluntario__rut", "voluntario__nombres", "voluntario__apellidos")
-    ordering = ("-fecha_subida",)
-    readonly_fields = ("fecha_subida",)

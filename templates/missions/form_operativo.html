@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}PRO-12 · Nuevo Operativo{% endblock %}
+{% block title %}PRO-12 · {{ titulo_pagina|default:"Operativo" }}{% endblock %}
 
 {% block content %}
   <div class="page-header">
     <div>
-      <h1 class="page-title">Registrar Operativo / Emergencia</h1>
-      <p class="page-subtitle">Define la comuna base, el rango máximo en kilómetros y los cupos requeridos.</p>
+      <h1 class="page-title">{{ titulo_pagina|default:"Registrar Operativo / Emergencia" }}</h1>
+      <p class="page-subtitle">Define la comuna base, el rango máximo en kilómetros, los cupos y el estado del operativo.</p>
     </div>
     <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Volver a operativos</a>
   </div>
@@ -16,7 +16,7 @@
       {% csrf_token %}
       {{ form.as_p }}
       <div class="action-row" style="margin-top: 16px;">
-        <button type="submit" class="btn-orange">Guardar Operativo</button>
+        <button type="submit" class="btn-orange">{{ texto_boton|default:"Guardar Operativo" }}</button>
         <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Cancelar</a>
       </div>
     </form>

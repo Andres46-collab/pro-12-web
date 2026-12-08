@@ -73,7 +73,16 @@ class Operativo(models.Model):
 
     @property
     def cupos_ocupados(self) -> int:
-        return self.asignaciones.exclude(estado=AsignacionOperativo.EstadoAsignacion.BAJA).count()
+        """
+        En flujo FIFO de convocatoria, los cupos reservados corresponden a los
+        voluntarios que confirmaron (CONFIRMADO) o asistieron (ASISTIO).
+        """
+        return self.asignaciones.filter(
+            estado__in=[
+                AsignacionOperativo.EstadoAsignacion.CONFIRMADO,
+                AsignacionOperativo.EstadoAsignacion.ASISTIO,
+            ]
+        ).count()
 
     @property
     def cupos_disponibles(self) -> int:
@@ -90,7 +99,7 @@ class AsignacionOperativo(models.Model):
         CONVOCADO = "CONVOCADO", "Convocado"
         CONFIRMADO = "CONFIRMADO", "Confirmado"
         ASISTIO = "ASISTIO", "Asistió"
-        BAJA = "BAJA", "Baja / No disponible"
+        BAJA = "BAJA", "Rechazada / Baja"
 
     operativo = models.ForeignKey(
         Operativo,
@@ -128,11 +137,12 @@ class AsignacionOperativo(models.Model):
         related_name="asignaciones_realizadas",
     )
     fecha_asignacion = models.DateTimeField(default=timezone.now)
+    fecha_respuesta = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name = "Asignación a Operativo"
         verbose_name_plural = "Asignaciones a Operativos"
-        ordering = ["distancia_estimada_km", "-fecha_asignacion"]
+        ordering = ["fecha_asignacion", "distancia_estimada_km"]
         constraints = [
             models.UniqueConstraint(
                 fields=["operativo", "voluntario"],
@@ -142,13 +152,17 @@ class AsignacionOperativo(models.Model):
 
     def clean(self):
         super().clean()
+        reserva_cupo = self.estado in {
+            self.EstadoAsignacion.CONFIRMADO,
+            self.EstadoAsignacion.ASISTIO,
+        }
         if self.voluntario_id and self.estado != self.EstadoAsignacion.BAJA:
             if self.voluntario.estado != Voluntario.Estado.ACTIVO:
                 raise ValidationError(
                     {
                         "voluntario": (
                             f"El voluntario {self.voluntario.nombre_completo} está en estado "
-                            f"{self.voluntario.get_estado_display()} y no puede ser convocado."
+                            f"{self.voluntario.get_estado_display()} y no puede participar."
                         )
                     }
                 )
@@ -170,10 +184,18 @@ class AsignacionOperativo(models.Model):
                     }
                 )
 
-        if self.pk is None and self.operativo_id and self.estado != self.EstadoAsignacion.BAJA:
-            if self.operativo.cupos_disponibles <= 0:
+        if self.operativo_id and reserva_cupo:
+            qs_confirmados = self.operativo.asignaciones.filter(
+                estado__in=[
+                    self.EstadoAsignacion.CONFIRMADO,
+                    self.EstadoAsignacion.ASISTIO,
+                ]
+            )
+            if self.pk:
+                qs_confirmados = qs_confirmados.exclude(pk=self.pk)
+            if qs_confirmados.count() >= self.operativo.cupo_voluntarios:
                 raise ValidationError(
-                    {"operativo": "El operativo ya alcanzó su cupo máximo de voluntarios."}
+                    {"operativo": "El operativo ya completó todos sus cupos disponibles por orden FIFO."}
                 )
 
     def save(self, *args, **kwargs):
@@ -182,3 +204,45 @@ class AsignacionOperativo(models.Model):
 
     def __str__(self) -> str:
         return f"{self.voluntario.nombre_completo} -> {self.operativo.titulo} ({self.get_estado_display()})"
+
+
+class SolicitudAyuda(models.Model):
+    """Solicitud de ayuda comunitaria enviada desde el formulario público."""
+
+    class EstadoSolicitud(models.TextChoices):
+        NUEVA = "NUEVA", "Nueva"
+        EN_REVISION = "EN_REVISION", "En revisión"
+        ATENDIDA = "ATENDIDA", "Atendida"
+        DESCARTADA = "DESCARTADA", "Descartada"
+
+    nombre_solicitante = models.CharField(max_length=140)
+    telefono = models.CharField(max_length=40)
+    correo = models.EmailField(blank=True)
+    comuna = models.CharField(max_length=100, choices=CHOICES_COMUNAS)
+    direccion_o_sector = models.CharField(max_length=200)
+    tipo_ayuda = models.CharField(max_length=120)
+    detalle = models.TextField()
+    estado = models.CharField(
+        max_length=15,
+        choices=EstadoSolicitud.choices,
+        default=EstadoSolicitud.NUEVA,
+    )
+    motivo_respuesta = models.TextField(blank=True)
+    respuesta_enviada = models.BooleanField(default=False)
+    resuelta_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="solicitudes_resueltas",
+    )
+    fecha_resolucion = models.DateTimeField(null=True, blank=True)
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Solicitud de Ayuda"
+        verbose_name_plural = "Solicitudes de Ayuda"
+        ordering = ["-fecha_creacion"]
+
+    def __str__(self) -> str:
+        return f"{self.nombre_solicitante} · {self.comuna} ({self.get_estado_display()})"

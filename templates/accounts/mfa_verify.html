@@ -1,50 +1,122 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verificación MFA — PRO-12</title>
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+    .card {
+      background: #ffffff;
+      padding: 32px;
+      border-radius: 14px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 10px 24px rgba(15, 41, 74, 0.08);
+      width: 100%;
+      max-width: 400px;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 22px;
+      color: #0f294a;
+    }
+    p {
+      color: #475569;
+    }
+    .error {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: bold;
+      font-size: 14px;
+      color: #0f294a;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 18px;
+      letter-spacing: 4px;
+      text-align: center;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      box-sizing: border-box;
+      margin-bottom: 16px;
+    }
+    input[type="text"]:focus {
+      outline: none;
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+    }
+    button[type="submit"] {
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button[type="submit"]:hover {
+      filter: brightness(1.06);
+    }
+    .volver {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 14px;
+    }
+    .volver a {
+      color: #1d4ed8;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Verificación en dos pasos</h1>
+    <p>Ingresa el código de 6 dígitos de tu aplicación autenticadora.</p>
 
-{% block title %}PRO-12 · Verificación en Dos Pasos{% endblock %}
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
 
-{% block content %}
-  <div class="auth-shell">
-    <div class="card">
-      <span class="pill pill-warn" style="margin-bottom: 10px;">Seguridad MFA</span>
-      <h1 class="page-title" style="margin-bottom: 4px;">Verificación TOTP</h1>
-      <p class="page-subtitle" style="margin-bottom: 18px;">
-        Ingresa el código de 6 dígitos generado por tu aplicación autenticadora.
-      </p>
+    <form method="post">
+      {% csrf_token %}
+      <label for="codigo">Código de verificación</label>
+      <input
+        type="text"
+        id="codigo"
+        name="codigo"
+        inputmode="numeric"
+        maxlength="6"
+        pattern="[0-9 ]{6,7}"
+        autocomplete="one-time-code"
+        required
+      >
+      <button type="submit">Verificar código</button>
+    </form>
 
-      {% if error %}
-        <div class="errorlist">{{ error }}</div>
-      {% endif %}
-
-      <form method="post" action="{% url 'accounts:mfa_verify' %}">
-        {% csrf_token %}
-        <p>
-          <label for="id_codigo">Código MFA (6 dígitos):</label>
-          <input
-            id="id_codigo"
-            type="text"
-            name="codigo"
-            inputmode="numeric"
-            pattern="[0-9]{6}"
-            maxlength="6"
-            placeholder="000000"
-            autocomplete="one-time-code"
-            required
-            autofocus
-          >
-        </p>
-
-        <div class="action-row" style="margin-top: 8px;">
-          <button type="submit" class="btn-emerald" style="width: 100%;">Verificar Código</button>
-          <a class="btn btn-secondary" href="{% url 'accounts:login' %}" style="width: 100%;">Volver al inicio</a>
-        </div>
-      </form>
-
-      <form method="post" action="{% url 'accounts:mfa_reset' %}" style="margin-top: 10px;">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-secondary" style="width: 100%;">
-          No tengo el QR / Cambiar dispositivo
-        </button>
-      </form>
+    <div class="volver">
+      <a href="{% url 'accounts:login' %}">Volver al inicio de sesión</a>
     </div>
   </div>
-{% endblock %}
+</body>
+</html>
