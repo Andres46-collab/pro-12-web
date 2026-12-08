@@ -1,8 +1,10 @@
 """
 Configuración principal del proyecto PRO-12 (config/settings.py).
-Integra PostgreSQL 16, Fernet, MongoDB Atlas, Google Maps API y correo de convocatoria.
+Integra PostgreSQL, Fernet estable, MongoDB Atlas, Google Maps API y correo de convocatoria.
 """
 
+import base64
+import hashlib
 import os
 from pathlib import Path
 
@@ -25,32 +27,24 @@ def _cargar_archivo_env(ruta_env: Path) -> None:
 
 _cargar_archivo_env(BASE_DIR / ".env")
 
-SECRET_KEY = (
-    os.environ.get("SECRET_KEY")
-    or os.getenv("DJANGO_SECRET_KEY")
-    or "django-insecure-pro12-dev-key-cambiar-en-produccion"
+SECRET_KEY = os.getenv(
+    "DJANGO_SECRET_KEY",
+    "django-insecure-pro12-dev-key-cambiar-en-produccion",
 )
 
-_debug_raw = os.environ.get("DEBUG") or os.getenv("DJANGO_DEBUG") or "True"
-DEBUG = _debug_raw.strip().lower() in {"1", "true", "yes", "on"}
+DEBUG = os.getenv("DJANGO_DEBUG", "True").strip().lower() in {"1", "true", "yes", "on"}
 
-_hosts_env = os.environ.get("ALLOWED_HOSTS") or os.environ.get("DJANGO_ALLOWED_HOSTS") or ""
-ALLOWED_HOSTS = [h.strip() for h in _hosts_env.split(",") if h.strip()]
-for _host in ("localhost", "127.0.0.1", ".onrender.com", ".trycloudflare.com"):
-    if _host not in ALLOWED_HOSTS:
-        ALLOWED_HOSTS.append(_host)
+_allowed_hosts_raw = os.getenv(
+    "DJANGO_ALLOWED_HOSTS",
+    "127.0.0.1,localhost,.onrender.com",
+)
+ALLOWED_HOSTS = [h.strip() for h in _allowed_hosts_raw.split(",") if h.strip()]
 
-_origins_env = os.environ.get("CSRF_TRUSTED_ORIGINS", "")
-CSRF_TRUSTED_ORIGINS = [o.strip() for o in _origins_env.split(",") if o.strip()]
-for _origin in (
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-    "https://pro-12-web-1.onrender.com",
-    "https://*.onrender.com",
-    "https://*.trycloudflare.com",
-):
-    if _origin not in CSRF_TRUSTED_ORIGINS:
-        CSRF_TRUSTED_ORIGINS.append(_origin)
+_csrf_trusted_raw = os.getenv(
+    "DJANGO_CSRF_TRUSTED_ORIGINS",
+    "https://*.onrender.com,http://127.0.0.1:8000,http://localhost:8000",
+)
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf_trusted_raw.split(",") if o.strip()]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -116,7 +110,6 @@ else:
         }
     }
 
-# Caché local para control de intentos fallidos y rate-limiting
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
@@ -151,7 +144,6 @@ LOGOUT_REDIRECT_URL = "/accounts/login/"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Seguridad de sesión y cookies: expira al cerrar navegador y tras 30 minutos de inactividad
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_IDLE_TIMEOUT_SECONDS = 300
 SESSION_COOKIE_AGE = 300
@@ -164,15 +156,23 @@ CSRF_COOKIE_SAMESITE = "Lax"
 if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_SSL_REDIRECT = os.getenv("DJANGO_SECURE_SSL_REDIRECT", "True").strip().lower() in {"1", "true", "yes", "on"}
+    SECURE_SSL_REDIRECT = (
+        os.getenv("DJANGO_SECURE_SSL_REDIRECT", "True").strip().lower()
+        in {"1", "true", "yes", "on"}
+    )
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
-# Cifrado Fernet
-FERNET_SECRET_KEY = os.getenv("FERNET_SECRET_KEY") or os.getenv("FERNET_KEY", "")
+# Cifrado Fernet estable (evita desincronización de MFA si falta FERNET_SECRET_KEY)
+_fernet_env = (os.getenv("FERNET_SECRET_KEY") or os.getenv("FERNET_KEY") or "").strip()
+if _fernet_env:
+    FERNET_SECRET_KEY = _fernet_env
+else:
+    _digest = hashlib.sha256(SECRET_KEY.encode("utf-8")).digest()
+    FERNET_SECRET_KEY = base64.urlsafe_b64encode(_digest).decode("ascii")
 FERNET_KEY = FERNET_SECRET_KEY
 
 # Auditoría en MongoDB Atlas
@@ -183,8 +183,10 @@ MONGODB_COLLECTION = os.getenv("MONGODB_COLLECTION", "audit_logs")
 # Google Maps API (opcional; si está vacío usa cálculo geodésico por comuna)
 GOOGLE_MAPS_API_KEY = os.getenv("GOOGLE_MAPS_API_KEY", "")
 
-# Correo transaccional (consola en desarrollo local si no hay SMTP/Brevo configurado)
-EMAIL_BACKEND = os.getenv("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+# Correo transaccional
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+)
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "notificaciones@pro12.cl")
 BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
 
