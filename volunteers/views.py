@@ -3,7 +3,7 @@ Vistas para el módulo 'volunteers' de PRO-12.
 Aplican autenticación obligatoria, RBAC, inscripción pública con creación de cuenta y contraseña,
 planilla horaria flexible, categorías de documento administrables, tipo libre en 'Otro Documento',
 validación anti-bot, revisión documental, descarga protegida, portal del voluntario (4 pestañas),
-baja/eliminación administrativa, restablecimiento de clave/MFA y auditoría en MongoDB Atlas.
+baja/eliminación administrativa, restablecimiento de clave/MFA, cambio de clave en portal y auditoría.
 """
 
 import json
@@ -13,7 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from django.contrib import messages
-from django.contrib.auth import get_user_model, logout
+from django.contrib.auth import get_user_model, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -844,6 +844,47 @@ def mi_portal_voluntario_view(request):
             "form_documento": form_documento,
         },
     )
+
+
+@login_required
+@require_http_methods(["POST"])
+def cambiar_password_portal_view(request):
+    """Permite al voluntario autenticado reemplazar su contraseña temporal por una permanente."""
+    password_actual = request.POST.get("password_actual") or ""
+    password_nueva = request.POST.get("password_nueva") or ""
+    password_confirmar = request.POST.get("password_confirmar") or ""
+
+    if not password_actual or not password_nueva or not password_confirmar:
+        messages.error(request, "Debes completar la contraseña actual, la nueva contraseña y su confirmación.")
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
+
+    if not request.user.check_password(password_actual):
+        messages.error(request, "La contraseña actual ingresada no es correcta.")
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
+
+    if password_nueva != password_confirmar:
+        messages.error(request, "La nueva contraseña y su confirmación no coinciden.")
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
+
+    try:
+        validate_password(password_nueva, user=request.user)
+    except ValidationError as exc:
+        messages.error(request, " ".join(exc.messages))
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
+
+    request.user.set_password(password_nueva)
+    request.user.save()
+    update_session_auth_hash(request, request.user)
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.ESTADO_ASIGNACION,
+        modelo_afectado="Usuario",
+        objeto_id=request.user.pk,
+        detalle=f"El usuario '{request.user.username}' cambió su contraseña desde el portal del voluntario.",
+    )
+    messages.success(request, "Tu contraseña permanente fue actualizada correctamente.")
+    return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
 
 
 @login_required
