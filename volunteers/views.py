@@ -3,7 +3,7 @@ Vistas para el módulo 'volunteers' de PRO-12.
 Aplican autenticación obligatoria, RBAC, inscripción pública con creación de cuenta y contraseña,
 planilla horaria flexible, categorías de documento administrables, tipo libre en 'Otro Documento',
 validación anti-bot, revisión documental, descarga protegida, portal del voluntario (4 pestañas),
-baja/eliminación administrativa y auditoría en MongoDB Atlas.
+baja/eliminación administrativa, restablecimiento de clave/MFA y auditoría en MongoDB Atlas.
 """
 
 import json
@@ -22,6 +22,7 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import get_random_string
 from django.views.decorators.http import require_http_methods
 
 from accounts.models import Rol
@@ -458,7 +459,11 @@ def lista_voluntarios_view(request):
 
     pendientes_validacion_qs = (
         Voluntario.objects.prefetch_related("documentos")
-        .filter(estado=Voluntario.Estado.INACTIVO)
+        .filter(
+            estado=Voluntario.Estado.INACTIVO,
+            documentos__estado=DocumentoVoluntario.EstadoRevision.PENDIENTE,
+        )
+        .distinct()
         .order_by("-fecha_actualizacion")
     )
 
@@ -479,10 +484,15 @@ def lista_voluntarios_view(request):
 
 @login_required
 def detalle_voluntario_view(request, pk: int):
-    voluntario = get_object_or_404(Voluntario.objects.prefetch_related("documentos"), pk=pk)
+    voluntario = get_object_or_404(
+        Voluntario.objects.select_related("usuario").prefetch_related("documentos"),
+        pk=pk,
+    )
 
     if not _puede_acceder_ficha(request.user, voluntario):
         raise PermissionDenied("No tienes permisos para consultar esta ficha de voluntario.")
+
+    clave_temporal = request.session.pop("clave_temporal_voluntario", None)
 
     return render(
         request,
@@ -494,8 +504,56 @@ def detalle_voluntario_view(request, pk: int):
             "es_admin": _es_admin(request.user),
             "dias_semana": DIAS_SEMANA_ORDEN,
             "planilla_json_inicial": _planilla_inicial_para_template(voluntario.disponibilidad_horaria),
+            "clave_temporal": clave_temporal,
         },
     )
+
+
+@login_required
+@roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
+@require_http_methods(["POST"])
+def restablecer_clave_voluntario_view(request, pk: int):
+    """Genera una contraseña temporal para un voluntario y opcionalmente restablece su MFA."""
+    if not _es_rol_gestor(request.user):
+        raise PermissionDenied("No tienes permisos para restablecer contraseñas.")
+
+    voluntario = get_object_or_404(Voluntario.objects.select_related("usuario"), pk=pk)
+    usuario = voluntario.usuario
+
+    if not usuario:
+        messages.error(request, "Este voluntario no tiene una cuenta de usuario asociada.")
+        return redirect("volunteers:detalle", pk=voluntario.pk)
+
+    nueva_clave = f"Pro12-{get_random_string(8)}"
+    usuario.set_password(nueva_clave)
+    usuario.is_active = True
+
+    reset_mfa = request.POST.get("reset_mfa") == "1"
+    if reset_mfa:
+        usuario.mfa_secreto_cifrado = ""
+        usuario.mfa_habilitado = False
+
+    usuario.save()
+
+    request.session["clave_temporal_voluntario"] = nueva_clave
+
+    registrar_evento(
+        request=request,
+        accion=AccionAuditoria.ESTADO_ASIGNACION,
+        modelo_afectado="Usuario",
+        objeto_id=usuario.pk,
+        detalle=(
+            f"Restablecimiento de contraseña para {voluntario.nombre_completo} "
+            f"({voluntario.rut}, usuario '{usuario.username}') por {request.user}. "
+            f"MFA reseteado={reset_mfa}."
+        ),
+    )
+
+    messages.success(
+        request,
+        f"Se generó una contraseña temporal para {voluntario.nombre_completo} ({usuario.username}).",
+    )
+    return redirect("volunteers:detalle", pk=voluntario.pk)
 
 
 @login_required
@@ -951,6 +1009,15 @@ def eliminar_voluntario_admin_view(request, pk: int):
             estado=AsignacionOperativo.EstadoAsignacion.BAJA,
             fecha_respuesta=timezone.now(),
             observaciones="Baja administrativa de voluntario con historial operativo.",
+        )
+        DocumentoVoluntario.objects.filter(
+            voluntario=voluntario,
+            estado=DocumentoVoluntario.EstadoRevision.PENDIENTE,
+        ).update(
+            estado=DocumentoVoluntario.EstadoRevision.RECHAZADO,
+            revisado_por=request.user,
+            fecha_revision=timezone.now(),
+            observaciones="Cerrado por baja administrativa del voluntario.",
         )
         voluntario.estado = Voluntario.Estado.INACTIVO
         voluntario.disponible_para_convocatoria = False

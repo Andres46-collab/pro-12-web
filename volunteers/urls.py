@@ -19,6 +19,7 @@ urlpatterns = [
     path("mi-portal/documentos/<int:doc_id>/eliminar/", views.eliminar_documento_portal_view, name="portal_eliminar_documento"),
     path("<int:pk>/", views.detalle_voluntario_view, name="detalle"),
     path("<int:pk>/editar/", views.editar_voluntario_view, name="editar"),
+    path("<int:pk>/restablecer-clave/", views.restablecer_clave_voluntario_view, name="restablecer_clave"),
     path("<int:pk>/disponibilidad/", views.actualizar_disponibilidad_view, name="actualizar_disponibilidad"),
     path("<int:pk>/eliminar/", views.eliminar_voluntario_admin_view, name="eliminar"),
     path("<int:pk>/documentos/subir/", views.subir_documento_view, name="subir_documento"),
