@@ -1,4 +1,4 @@
-"""
+}"""
 Rutas del módulo 'volunteers' de PRO-12.
 """
 
@@ -13,6 +13,7 @@ urlpatterns = [
     path("nuevo/", views.crear_voluntario_view, name="crear"),
     path("inscribirse/", views.inscribirse_voluntario_view, name="inscribirse"),
     path("mi-portal/", views.mi_portal_voluntario_view, name="mi_portal"),
+    path("mi-portal/cambiar-password/", views.cambiar_password_portal_view, name="portal_cambiar_password"),
     path("mi-portal/disponibilidad/", views.actualizar_disponibilidad_portal_view, name="portal_disponibilidad"),
     path("mi-portal/documentos/subir/", views.subir_documento_portal_view, name="portal_subir_documento"),
     path("mi-portal/documentos/<int:doc_id>/editar/", views.editar_documento_portal_view, name="portal_editar_documento"),
