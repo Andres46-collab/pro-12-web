@@ -74,7 +74,7 @@ def _obtener_opciones_tipo_documento() -> list[tuple[str, str]]:
 def _es_rol_gestor(user) -> bool:
     rol = getattr(user, "rol", None)
     codigo = (getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")).upper()
-    return codigo in {"ADMIN", "COORDINADOR"} or bool(user.is_superuser)
+    return codigo in {"ADMIN", "COORDINADOR", "SECRETARIA"} or bool(user.is_superuser)
 
 
 def _es_admin(user) -> bool:
@@ -126,31 +126,6 @@ def _parsear_planilla_disponibilidad(raw_json: str) -> tuple[dict, str | None]:
         return {}, "Debes activar al menos un día de la semana con su horario disponible."
 
     return planilla_limpia, None
-
-
-def _parsear_planilla_portal(raw_text: str) -> dict[str, list[dict[str, str]]]:
-    base = {dia: [] for dia in DIAS_SEMANA_ORDEN}
-    if not raw_text:
-        return base
-    try:
-        data = json.loads(raw_text)
-    except (ValueError, TypeError):
-        return base
-    if not isinstance(data, dict):
-        return base
-
-    for dia in DIAS_SEMANA_ORDEN:
-        bloques = data.get(dia)
-        if isinstance(bloques, list):
-            limpios = []
-            for bloque in bloques:
-                if isinstance(bloque, dict):
-                    inicio = (bloque.get("inicio") or "").strip()
-                    fin = (bloque.get("fin") or "").strip()
-                    if inicio or fin:
-                        limpios.append({"inicio": inicio, "fin": fin})
-            base[dia] = limpios
-    return base
 
 
 def _planilla_inicial_para_template(valor_guardado: str) -> str:
@@ -432,7 +407,7 @@ def actualizar_disponibilidad_view(request, pk: int):
 
 
 @login_required
-@roles_requeridos("ADMIN", "COORDINADOR")
+@roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
 def lista_voluntarios_view(request):
     estado_filtro = (request.GET.get("estado") or "").strip().upper()
     q = (request.GET.get("q") or "").strip()
@@ -494,7 +469,7 @@ def detalle_voluntario_view(request, pk: int):
 
 
 @login_required
-@roles_requeridos("ADMIN", "COORDINADOR")
+@roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
 @require_http_methods(["GET", "POST"])
 def crear_voluntario_view(request):
     form = VoluntarioForm(request.POST or None)
@@ -515,7 +490,7 @@ def crear_voluntario_view(request):
 
 
 @login_required
-@roles_requeridos("ADMIN", "COORDINADOR")
+@roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
 @require_http_methods(["GET", "POST"])
 def editar_voluntario_view(request, pk: int):
     voluntario = get_object_or_404(Voluntario, pk=pk)
@@ -573,7 +548,7 @@ def subir_documento_view(request, pk: int):
 
 
 @login_required
-@roles_requeridos("ADMIN", "COORDINADOR")
+@roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
 @require_http_methods(["POST"])
 def revisar_documento_view(request, doc_id: int):
     documento = get_object_or_404(DocumentoVoluntario.objects.select_related("voluntario"), pk=doc_id)
@@ -715,20 +690,6 @@ def mi_portal_voluntario_view(request):
         "cancelados_operativo": len(operativos_cancelados_fundacion),
     }
 
-    planilla = _parsear_planilla_portal(voluntario.disponibilidad_horaria)
-    filas_disponibilidad = []
-    for dia in DIAS_SEMANA_ORDEN:
-        bloques = planilla.get(dia) or []
-        primer_bloque = bloques[0] if bloques else {"inicio": "", "fin": ""}
-        filas_disponibilidad.append(
-            {
-                "dia": dia,
-                "activo": len(bloques) > 0,
-                "inicio": primer_bloque.get("inicio", ""),
-                "fin": primer_bloque.get("fin", ""),
-            }
-        )
-
     documentos = list(voluntario.documentos.order_by("-fecha_subida"))
     form_documento = DocumentoVoluntarioForm()
 
@@ -746,7 +707,8 @@ def mi_portal_voluntario_view(request):
             "operativos_rechazados_o_baja": operativos_rechazados_o_baja,
             "operativos_cancelados_fundacion": operativos_cancelados_fundacion,
             "metricas": metricas,
-            "filas_disponibilidad": filas_disponibilidad,
+            "dias_semana": DIAS_SEMANA_ORDEN,
+            "planilla_json_inicial": _planilla_inicial_para_template(voluntario.disponibilidad_horaria),
             "documentos": documentos,
             "form_documento": form_documento,
         },
@@ -760,18 +722,15 @@ def actualizar_disponibilidad_portal_view(request):
     voluntario = get_object_or_404(Voluntario, usuario=request.user)
     disponible_general = request.POST.get("disponible_para_convocatoria") == "on"
 
-    nueva_planilla = {}
-    for dia in DIAS_SEMANA_ORDEN:
-        activo = request.POST.get(f"dia_activo_{dia}") == "on"
-        inicio = (request.POST.get(f"hora_inicio_{dia}") or "").strip()
-        fin = (request.POST.get(f"hora_fin_{dia}") or "").strip()
-        if activo:
-            nueva_planilla[dia] = [{"inicio": inicio, "fin": fin}]
-        else:
-            nueva_planilla[dia] = []
+    planilla_raw = request.POST.get("disponibilidad_planilla_json") or "{}"
+    planilla_limpia, error_planilla = _parsear_planilla_disponibilidad(planilla_raw)
+    if error_planilla:
+        messages.error(request, error_planilla)
+        return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
 
+    disponibilidad_serializada = json.dumps(planilla_limpia, ensure_ascii=False)
     voluntario.disponible_para_convocatoria = disponible_general
-    voluntario.disponibilidad_horaria = json.dumps(nueva_planilla, ensure_ascii=False)
+    voluntario.disponibilidad_horaria = disponibilidad_serializada
     voluntario.save(
         update_fields=["disponibilidad_horaria", "disponible_para_convocatoria", "fecha_actualizacion"]
     )
@@ -782,7 +741,8 @@ def actualizar_disponibilidad_portal_view(request):
         modelo_afectado="Voluntario",
         objeto_id=voluntario.pk,
         detalle=(
-            f"Voluntario {voluntario.rut} actualizó su disponibilidad en portal "
+            f"Voluntario {voluntario.rut} actualizó su disponibilidad en portal: "
+            f"'{formatear_disponibilidad_legible(disponibilidad_serializada)}' "
             f"(disponible_para_convocatoria={disponible_general})."
         ),
     )
