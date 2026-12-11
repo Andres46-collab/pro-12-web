@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Asistencia · {{ operativo.titulo }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Pase de Asistencia · {{ operativo.titulo }}</h1>
+      <p class="page-subtitle">
+        {{ operativo.comuna }} · Estado del operativo: <strong>{{ operativo.get_estado_display }}</strong>
+      </p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-secondary" href="{% url 'missions:detalle' operativo.pk %}">Volver al operativo</a>
+      <a class="btn btn-secondary" href="{% url 'volunteers:mi_portal' %}">Mi Portal</a>
+    </div>
+  </div>
+
+  <div class="card" style="border-left: 5px solid var(--brand-orange);">
+    <h2 class="card-title">Voluntario Habilitado por Mayor Antigüedad</h2>
+    {% if asignacion_lider %}
+      <p style="margin: 0;">
+        <strong>{{ asignacion_lider.voluntario.nombre_completo }}</strong>
+        ({{ asignacion_lider.voluntario.rut }}) ·
+        Fecha de ingreso: <strong>{{ asignacion_lider.voluntario.fecha_ingreso }}</strong> ·
+        Estado de convocatoria: <span class="pill pill-ok">{{ asignacion_lider.get_estado_display }}</span>
+      </p>
+      <p class="page-subtitle" style="margin-top: 6px; margin-bottom: 0;">
+        Se selecciona automáticamente al voluntario con fecha de ingreso más antigua dentro de los aceptados/confirmados de este operativo.
+      </p>
+    {% else %}
+      <p class="page-subtitle" style="margin: 0;">
+        No hay voluntarios aceptados/confirmados en este operativo.
+      </p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Voluntarios Aceptados / Confirmados ({{ filas|length }})</h2>
+    <p class="page-subtitle">
+      Ordenados de mayor a menor antigüedad según fecha de ingreso en la fundación.
+    </p>
+
+    <form method="post">
+      {% csrf_token %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th># Antigüedad</th>
+              <th>Voluntario</th>
+              <th>RUT</th>
+              <th>Fecha de ingreso</th>
+              <th>Estado convocatoria</th>
+              <th>Asistencia</th>
+              <th>Observación</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fila in filas %}
+              <tr>
+                <td>
+                  <strong>#{{ fila.orden_antiguedad }}</strong>
+                  {% if fila.es_lider_antiguedad %}
+                    <br><span class="pill pill-ok">Toma asistencia</span>
+                  {% endif %}
+                </td>
+                <td><strong>{{ fila.voluntario.nombre_completo }}</strong></td>
+                <td>{{ fila.voluntario.rut }}</td>
+                <td>{{ fila.voluntario.fecha_ingreso }}</td>
+                <td>
+                  <span class="pill {% if fila.asignacion.estado == 'ASISTIO' or fila.asignacion.estado == 'CONFIRMADO' %}pill-ok{% else %}pill-warn{% endif %}">
+                    {{ fila.asignacion.get_estado_display }}
+                  </span>
+                </td>
+                <td>
+                  <select name="estado_{{ fila.asignacion.pk }}">
+                    <option value="">-- Seleccionar --</option>
+                    {% for codigo, etiqueta in estados_asistencia %}
+                      <option value="{{ codigo }}" {% if fila.estado_asistencia == codigo %}selected{% endif %}>
+                        {{ etiqueta }}
+                      </option>
+                    {% endfor %}
+                  </select>
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    name="observacion_{{ fila.asignacion.pk }}"
+                    value="{{ fila.observacion }}"
+                    placeholder="Opcional (ej. llegada a tiempo, justificativo)"
+                  >
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="7">No hay voluntarios aceptados/confirmados para registrar asistencia en este operativo.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% if filas %}
+        <div class="action-row" style="margin-top: 16px;">
+          <button type="submit" class="btn-emerald">Guardar Asistencia</button>
+        </div>
+      {% endif %}
+    </form>
+  </div>
+{% endblock %}

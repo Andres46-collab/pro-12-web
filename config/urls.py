@@ -7,4 +7,5 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("missions/", include("missions.urls")),
     path("volunteers/", include("volunteers.urls")),
+    path("field-ops/", include("field_ops.urls")),
 ]

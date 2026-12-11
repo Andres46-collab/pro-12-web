@@ -4,8 +4,8 @@ Incluye solicitud pública anti-bot, análisis y resolución de solicitudes para
 convocatoria automática al levantar operativo según distancia, anillos geográficos,
 disponibilidad horaria, disponibilidad general, estado activo y documentos vigentes,
 aceptación/rechazo con cupos FIFO, bloqueo SELECT FOR UPDATE, ventana de 2 horas,
-escalamiento automático al siguiente candidato, sección de operativos cancelados y
-edición/reactivación de operativos.
+escalamiento automático al siguiente candidato, sección de operativos cancelados,
+edición/reactivación de operativos y líder de asistencia por mayor antigüedad.
 """
 
 import json
@@ -28,6 +28,7 @@ from accounts.rbac import roles_requeridos
 from core.audit import AccionAuditoria, registrar_evento
 from core.geo import CHOICES_COMUNAS, calcular_distancia_km
 from core.notifications import enviar_correo_convocatoria
+from field_ops.selectors import obtener_lider_asistencia_operativo
 from missions.forms import AsignacionOperativoForm, OperativoForm
 from missions.models import AsignacionOperativo, Operativo, SolicitudAyuda
 from volunteers.models import DocumentoVoluntario, Voluntario
@@ -853,7 +854,14 @@ def detalle_operativo_view(request, pk: int):
     elif request.method == "POST":
         raise PermissionDenied("Solo ADMIN o COORDINADOR pueden asignar voluntarios a operativos.")
 
-    voluntario_actual = getattr(request.user, "voluntario", None)
+    asignacion_lider = obtener_lider_asistencia_operativo(operativo)
+    es_lider_asistencia = bool(
+        asignacion_lider
+        and asignacion_lider.voluntario.usuario_id is not None
+        and asignacion_lider.voluntario.usuario_id == request.user.pk
+    )
+
+    voluntario_actual = getattr(request.user, "perfil_voluntario", None) or getattr(request.user, "voluntario", None)
     return render(
         request,
         "missions/detalle_operativo.html",
@@ -866,6 +874,8 @@ def detalle_operativo_view(request, pk: int):
             "estados_asignacion": AsignacionOperativo.EstadoAsignacion.choices,
             "candidatos": candidatos,
             "radio_filtro": radio_filtro,
+            "asignacion_lider": asignacion_lider,
+            "es_lider_asistencia": es_lider_asistencia,
         },
     )
 

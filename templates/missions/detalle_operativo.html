@@ -13,6 +13,9 @@
       </p>
     </div>
     <div class="action-row">
+      {% if es_lider_asistencia %}
+        <a class="btn btn-emerald" href="{% url 'field_ops:asistencia' operativo.pk %}">Pasar Asistencia</a>
+      {% endif %}
       {% if es_gestor %}
         <a class="btn btn-orange" href="{% url 'missions:editar' operativo.pk %}">Editar operativo</a>
       {% endif %}
@@ -38,6 +41,16 @@
       <div class="meta-item">
         <div class="meta-label">Cupos Confirmados (FIFO)</div>
         <div class="meta-value">{{ operativo.cupos_ocupados }} / {{ operativo.cupo_voluntarios }} ({{ operativo.cupos_disponibles }} disponibles)</div>
+      </div>
+      <div class="meta-item">
+        <div class="meta-label">Líder de Asistencia (Mayor Antigüedad)</div>
+        <div class="meta-value">
+          {% if asignacion_lider %}
+            {{ asignacion_lider.voluntario.nombre_completo }} (Ingreso: {{ asignacion_lider.voluntario.fecha_ingreso }})
+          {% else %}
+            Sin aceptados confirmados aún
+          {% endif %}
+        </div>
       </div>
     </div>
     {% if operativo.descripcion %}
@@ -70,7 +83,7 @@
                 <td>#{{ forloop.counter }}</td>
                 <td>
                   <strong>{{ asig.voluntario.nombre_completo }}</strong><br>
-                  <span class="page-subtitle">{{ asig.voluntario.rut }}</span>
+                  <span class="page-subtitle">{{ asig.voluntario.rut }} · Ingreso: {{ asig.voluntario.fecha_ingreso }}</span>
                 </td>
                 <td>
                   {{ asig.voluntario.comuna|default:"-" }}

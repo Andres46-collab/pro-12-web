@@ -178,7 +178,7 @@ class OperativosMissionsTests(TestCase):
     @patch("missions.views.enviar_correo_convocatoria", return_value=(True, "test"))
     def test_rechazo_explicito_libera_cupo_y_escala_al_siguiente_candidato(self, _mock_correo):
         candidato_siguiente = self._crear_voluntario_habilitado(
-            rut="17.222.333-9",
+            rut="19.541.738-5",
             nombres="Camila",
             apellidos="Ríos",
             comuna="Estación Central",
@@ -210,7 +210,7 @@ class OperativosMissionsTests(TestCase):
     @patch("missions.views.enviar_correo_convocatoria", return_value=(True, "test"))
     def test_ventana_dos_horas_expira_convocatoria_y_escala_al_aceptar_tarde(self, _mock_correo):
         candidato_reemplazo = self._crear_voluntario_habilitado(
-            rut="19.444.555-K",
+            rut="19.444.555-5",
             nombres="Tomás",
             apellidos="Vega",
             comuna="Estación Central",
