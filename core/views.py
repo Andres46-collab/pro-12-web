@@ -2,7 +2,9 @@
 Vistas principales de PRO-12: portada pública dinámica y acceso a auditoría.
 """
 
+from datetime import datetime, timezone
 import os
+from zoneinfo import ZoneInfo
 
 import pymongo
 from django.apps import apps
@@ -10,6 +12,8 @@ from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.db.models import Q
 from django.shortcuts import render
+
+ZONA_CHILE = ZoneInfo("America/Santiago")
 
 
 def _obtener_modelo(app_label: str, candidatos_nombres: list[str]):
@@ -205,6 +209,23 @@ def _obtener_acciones_auditoria(coleccion) -> list[str]:
     return acciones_lista
 
 
+def _a_hora_chile(valor):
+    """Convierte un datetime o ISO string en UTC a hora local de Chile (America/Santiago)."""
+    if isinstance(valor, datetime):
+        if valor.tzinfo is None:
+            valor = valor.replace(tzinfo=timezone.utc)
+        return valor.astimezone(ZONA_CHILE)
+    if isinstance(valor, str) and valor.strip():
+        try:
+            dt = datetime.fromisoformat(valor.strip())
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(ZONA_CHILE)
+        except ValueError:
+            return valor
+    return valor
+
+
 def home_view(request):
     """Renderiza la portada pública con Misión, Visión y datos dinámicos del sistema."""
     mision_fundacion = (
@@ -252,7 +273,7 @@ def home_view(request):
 
 @login_required
 def auditoria_view(request):
-    """Renderiza la bitácora de auditoría conectada a MongoDB Atlas."""
+    """Renderiza la bitácora de auditoría conectada a MongoDB Atlas con hora de Chile."""
     accion_filtro = (request.GET.get("accion") or "").strip()
     limite_raw = (request.GET.get("limite") or "").strip()
 
@@ -270,7 +291,9 @@ def auditoria_view(request):
         try:
             filtro_mongo = {"accion": accion_filtro} if accion_filtro else {}
             cursor = coleccion.find(filtro_mongo).sort("_id", -1).limit(limite)
-            eventos = list(cursor)
+            for doc in cursor:
+                doc["timestamp_chile"] = _a_hora_chile(doc.get("timestamp_utc"))
+                eventos.append(doc)
         except Exception:
             eventos = []
 

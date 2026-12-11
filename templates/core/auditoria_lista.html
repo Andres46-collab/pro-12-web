@@ -41,7 +41,7 @@
       <table>
         <thead>
           <tr>
-            <th>Fecha / Hora (UTC)</th>
+            <th>Fecha / Hora (Chile)</th>
             <th>Usuario / Rol</th>
             <th>Acción</th>
             <th>Recurso</th>
@@ -52,7 +52,7 @@
         <tbody>
           {% for ev in eventos %}
             <tr>
-              <td>{{ ev.timestamp_utc }}</td>
+              <td>{{ ev.timestamp_chile|default:ev.timestamp_utc }}</td>
               <td>{{ ev.actor.username|default:"sistema" }} ({{ ev.actor.rol|default:"-" }})</td>
               <td><span class="pill">{{ ev.accion }}</span></td>
               <td>{{ ev.recurso.modelo }} #{{ ev.recurso.objeto_id }}</td>
