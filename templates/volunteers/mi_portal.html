@@ -1,26 +1,233 @@
-<div class="card" style="border-left: 5px solid var(--brand-orange); margin-top: 18px;">
-    <h2 class="card-title">Cambiar Contraseña Permanente</h2>
-    <p class="page-subtitle" style="margin-bottom: 14px;">
-      Si ingresaste con una contraseña temporal, cámbiala aquí por una contraseña permanente para tu cuenta (<strong>{{ request.user.username }}</strong>).
-    </p>
+{% extends "base.html" %}
 
-    <form method="post" action="{% url 'volunteers:portal_cambiar_password' %}">
-      {% csrf_token %}
-      <div class="meta-grid" style="margin-bottom: 14px;">
+{% block title %}PRO-12 · Portal del Voluntario{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Portal del Voluntario · {{ voluntario.nombre_completo }}</h1>
+      <p class="page-subtitle">
+        Comuna {{ voluntario.comuna|default:"Sin comuna" }} · Estado: <strong>{{ voluntario.get_estado_display }}</strong>
+      </p>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-secondary" href="{% url 'missions:lista' %}">Ver Operativos</a>
+      <form method="post" action="{% url 'accounts:logout' %}" style="display: inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn-rose">Cerrar sesión</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="action-row" style="margin-bottom: 18px;">
+    <a class="btn {% if tab == 'convocatorias' %}btn-orange{% else %}btn-secondary{% endif %}"
+       href="{% url 'volunteers:mi_portal' %}?tab=convocatorias">Convocatorias</a>
+    <a class="btn {% if tab == 'disponibilidad' %}btn-orange{% else %}btn-secondary{% endif %}"
+       href="{% url 'volunteers:mi_portal' %}?tab=disponibilidad">Disponibilidad</a>
+    <a class="btn {% if tab == 'documentos' %}btn-orange{% else %}btn-secondary{% endif %}"
+       href="{% url 'volunteers:mi_portal' %}?tab=documentos">Documentos</a>
+    <a class="btn {% if tab == 'metricas' %}btn-orange{% else %}btn-secondary{% endif %}"
+       href="{% url 'volunteers:mi_portal' %}?tab=metricas">Métricas</a>
+  </div>
+
+  {% if tab == "convocatorias" %}
+    <div class="card">
+      <h2 class="card-title">Mis Convocatorias y Participación en Operativos</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Operativo</th>
+              <th>Comuna</th>
+              <th>Fecha inicio</th>
+              <th>Rol asignado</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for asig in asignaciones %}
+              <tr>
+                <td><strong>{{ asig.operativo.titulo }}</strong></td>
+                <td>{{ asig.operativo.comuna|default:"-" }}</td>
+                <td>{{ asig.operativo.fecha_inicio }}</td>
+                <td>{{ asig.get_rol_operativo_display|default:asig.rol_operativo|default:"-" }}</td>
+                <td><span class="pill">{{ asig.get_estado_display }}</span></td>
+                <td>
+                  <a class="btn btn-secondary" href="{% url 'missions:detalle' asig.operativo.pk %}">Ver operativo</a>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td colspan="6">No tienes convocatorias o asignaciones registradas todavía.</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if tab == "disponibilidad" %}
+    <div class="card">
+      <h2 class="card-title">Disponibilidad General y Planilla Horaria Semanal</h2>
+      <p class="page-subtitle" style="margin-bottom: 14px;">
+        Actualiza tu disponibilidad para convocatorias y los días/horarios en los que puedes participar.
+      </p>
+      <form method="post" action="{% url 'volunteers:portal_disponibilidad' %}">
+        {% csrf_token %}
+        <div class="action-row" style="margin-bottom: 14px;">
+          <input
+            type="checkbox"
+            id="id_portal_disp_conv"
+            name="disponible_para_convocatoria"
+            {% if voluntario.disponible_para_convocatoria %}checked{% endif %}
+          >
+          <label for="id_portal_disp_conv" style="margin: 0;">Disponible actualmente para convocatorias</label>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom: 14px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Día</th>
+                <th>Activo</th>
+                <th>Desde</th>
+                <th>Hasta</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for fila in filas_disponibilidad %}
+                <tr>
+                  <td><strong>{{ fila.dia }}</strong></td>
+                  <td>
+                    <input type="checkbox" name="dia_activo_{{ fila.dia }}" {% if fila.activo %}checked{% endif %}>
+                  </td>
+                  <td>
+                    <input type="time" name="hora_inicio_{{ fila.dia }}" value="{{ fila.inicio }}">
+                  </td>
+                  <td>
+                    <input type="time" name="hora_fin_{{ fila.dia }}" value="{{ fila.fin }}">
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <button type="submit" class="btn-emerald">Guardar Disponibilidad</button>
+      </form>
+    </div>
+
+    <div class="card" style="border-left: 5px solid var(--brand-orange); margin-top: 18px;">
+      <h2 class="card-title">Cambiar Contraseña Permanente</h2>
+      <p class="page-subtitle" style="margin-bottom: 14px;">
+        Si ingresaste con una contraseña temporal, cámbiala aquí por una contraseña permanente para tu cuenta (<strong>{{ request.user.username }}</strong>).
+      </p>
+
+      <form method="post" action="{% url 'volunteers:portal_cambiar_password' %}">
+        {% csrf_token %}
+        <div class="meta-grid" style="margin-bottom: 14px;">
+          <div class="meta-item">
+            <label for="id_password_actual">Contraseña actual o temporal</label>
+            <input type="password" id="id_password_actual" name="password_actual" required autocomplete="current-password">
+          </div>
+          <div class="meta-item">
+            <label for="id_password_nueva">Nueva contraseña permanente</label>
+            <input type="password" id="id_password_nueva" name="password_nueva" required autocomplete="new-password">
+          </div>
+          <div class="meta-item">
+            <label for="id_password_confirmar">Confirmar nueva contraseña</label>
+            <input type="password" id="id_password_confirmar" name="password_confirmar" required autocomplete="new-password">
+          </div>
+        </div>
+
+        <button type="submit" class="btn-orange">Actualizar Contraseña</button>
+      </form>
+    </div>
+  {% endif %}
+
+  {% if tab == "documentos" %}
+    <div class="card">
+      <h2 class="card-title">Subir Nuevo Documento</h2>
+      <form method="post" action="{% url 'volunteers:portal_subir_documento' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        {{ form_documento.as_p }}
+        <button type="submit" class="btn-orange">Subir Documento</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">Mis Documentos y Certificados</h2>
+      <ul class="doc-list">
+        {% for doc in documentos %}
+          <li class="doc-item">
+            <div class="action-row" style="justify-content: space-between;">
+              <div>
+                <strong>{{ doc.titulo }}</strong>
+                <span class="pill">{{ doc.get_tipo_documento_display }}</span>
+                <span class="pill {% if doc.estado_efectivo == 'APROBADO' %}pill-ok{% elif doc.estado_efectivo == 'VENCIDO' or doc.estado_efectivo == 'RECHAZADO' %}pill-bad{% else %}pill-warn{% endif %}">
+                  {{ doc.etiqueta_estado_efectivo }}
+                </span>
+              </div>
+              <div class="action-row">
+                {% if doc.archivo %}
+                  <a class="btn btn-secondary" href="{% url 'volunteers:descargar_documento' doc.pk %}" target="_blank" rel="noopener">Ver / Descargar</a>
+                {% endif %}
+                <form method="post" action="{% url 'volunteers:portal_eliminar_documento' doc.pk %}" style="display: inline;"
+                      onsubmit="return confirm('¿Eliminar el documento {{ doc.titulo }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn-rose">Eliminar</button>
+                </form>
+              </div>
+            </div>
+
+            <form method="post" action="{% url 'volunteers:portal_editar_documento' doc.pk %}" enctype="multipart/form-data"
+                  class="action-row" style="margin-top: 10px;">
+              {% csrf_token %}
+              <input type="text" name="titulo" value="{{ doc.titulo }}" required>
+              <input type="date" name="fecha_emision" value="{{ doc.fecha_emision|date:'Y-m-d' }}">
+              <input type="date" name="fecha_vencimiento" value="{{ doc.fecha_vencimiento|date:'Y-m-d' }}">
+              <input type="file" name="archivo">
+              <button type="submit" class="btn btn-secondary">Guardar cambios doc</button>
+            </form>
+          </li>
+        {% empty %}
+          <li class="doc-item">No tienes documentos cargados todavía.</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if tab == "metricas" %}
+    <div class="card">
+      <h2 class="card-title">Resumen de Participación</h2>
+      <div class="meta-grid">
         <div class="meta-item">
-          <label for="id_password_actual">Contraseña actual o temporal</label>
-          <input type="password" id="id_password_actual" name="password_actual" required autocomplete="current-password">
+          <div class="meta-label">Total Convocatorias</div>
+          <div class="meta-value">{{ metricas.total_convocatorias }}</div>
         </div>
         <div class="meta-item">
-          <label for="id_password_nueva">Nueva contraseña permanente</label>
-          <input type="password" id="id_password_nueva" name="password_nueva" required autocomplete="new-password">
+          <div class="meta-label">Pendientes</div>
+          <div class="meta-value">{{ metricas.pendientes }}</div>
         </div>
         <div class="meta-item">
-          <label for="id_password_confirmar">Confirmar nueva contraseña</label>
-          <input type="password" id="id_password_confirmar" name="password_confirmar" required autocomplete="new-password">
+          <div class="meta-label">Confirmados</div>
+          <div class="meta-value">{{ metricas.confirmados }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Asistidos</div>
+          <div class="meta-value">{{ metricas.asistidos }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Rechazados / Baja</div>
+          <div class="meta-value">{{ metricas.rechazados_o_baja }}</div>
+        </div>
+        <div class="meta-item">
+          <div class="meta-label">Operativos Cancelados</div>
+          <div class="meta-value">{{ metricas.cancelados_operativo }}</div>
         </div>
       </div>
-
-      <button type="submit" class="btn-orange">Actualizar Contraseña</button>
-    </form>
-  </div>
+    </div>
+  {% endif %}
+{% endblock %}
