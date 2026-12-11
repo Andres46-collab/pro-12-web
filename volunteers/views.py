@@ -74,12 +74,18 @@ def _obtener_opciones_tipo_documento() -> list[tuple[str, str]]:
 
 
 def _es_rol_gestor(user) -> bool:
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_superuser", False) or getattr(user, "is_staff", False):
+        return True
     rol = getattr(user, "rol", None)
     codigo = (getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")).upper()
-    return codigo in {"ADMIN", "COORDINADOR", "SECRETARIA"} or bool(user.is_superuser)
+    return codigo in {"ADMIN", "COORDINADOR", "SECRETARIA", "GESTOR"}
 
 
 def _es_admin(user) -> bool:
+    if not getattr(user, "is_authenticated", False):
+        return False
     rol = getattr(user, "rol", None)
     codigo = (getattr(rol, "codigo", None) or (rol if isinstance(rol, str) else "")).upper()
     return codigo == "ADMIN" or bool(user.is_superuser)
@@ -513,27 +519,36 @@ def detalle_voluntario_view(request, pk: int):
 @roles_requeridos("ADMIN", "COORDINADOR", "SECRETARIA")
 @require_http_methods(["POST"])
 def restablecer_clave_voluntario_view(request, pk: int):
-    """Genera una contraseña temporal para un voluntario y opcionalmente restablece su MFA."""
+    """Genera una contraseña temporal para un voluntario, crea su cuenta si no existe y resetea MFA si se solicita."""
     if not _es_rol_gestor(request.user):
         raise PermissionDenied("No tienes permisos para restablecer contraseñas.")
 
     voluntario = get_object_or_404(Voluntario.objects.select_related("usuario"), pk=pk)
-    usuario = voluntario.usuario
-
-    if not usuario:
-        messages.error(request, "Este voluntario no tiene una cuenta de usuario asociada.")
-        return redirect("volunteers:detalle", pk=voluntario.pk)
-
     nueva_clave = f"Pro12-{get_random_string(8)}"
-    usuario.set_password(nueva_clave)
-    usuario.is_active = True
-
     reset_mfa = request.POST.get("reset_mfa") == "1"
-    if reset_mfa:
-        usuario.mfa_secreto_cifrado = ""
-        usuario.mfa_habilitado = False
 
-    usuario.save()
+    with transaction.atomic():
+        usuario = voluntario.usuario
+        if not usuario:
+            usuario = _crear_usuario_voluntario(
+                rut_normalizado=voluntario.rut,
+                nombres=voluntario.nombres,
+                apellidos=voluntario.apellidos,
+                email=voluntario.email,
+                password=nueva_clave,
+                telefono=voluntario.telefono,
+            )
+            voluntario.usuario = usuario
+            voluntario.save(update_fields=["usuario", "fecha_actualizacion"])
+        else:
+            usuario.set_password(nueva_clave)
+            usuario.is_active = True
+
+        if reset_mfa:
+            usuario.mfa_secreto_cifrado = ""
+            usuario.mfa_habilitado = False
+
+        usuario.save()
 
     request.session["clave_temporal_voluntario"] = nueva_clave
 

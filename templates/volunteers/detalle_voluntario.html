@@ -74,6 +74,42 @@
     </div>
   </div>
 
+  {% if es_gestor %}
+    <div class="card" style="border-left: 5px solid var(--brand-orange);">
+      <h2 class="card-title">Restablecer Acceso y Contraseña del Voluntario</h2>
+      {% if voluntario.usuario %}
+        <p class="page-subtitle" style="margin-bottom: 12px;">
+          Cuenta asociada: <strong>{{ voluntario.usuario.username }}</strong> · Estado actual:
+          <strong>{% if voluntario.usuario.is_active %}Activa{% else %}Inactiva{% endif %}</strong> · MFA:
+          <strong>{% if voluntario.usuario.mfa_habilitado %}Vinculado{% else %}No vinculado{% endif %}</strong>.
+        </p>
+      {% else %}
+        <p class="page-subtitle" style="margin-bottom: 12px;">
+          Este voluntario aún no tiene cuenta de acceso vinculada; al generar la clave se creará automáticamente con su RUT.
+        </p>
+      {% endif %}
+
+      {% if clave_temporal %}
+        <div class="card" style="background: #eff6ff; border-color: #93c5fd; margin-bottom: 14px;">
+          <strong>Nueva contraseña temporal generada:</strong> <code>{{ clave_temporal }}</code>
+          <p class="page-subtitle" style="margin-top: 6px; margin-bottom: 0;">
+            Cópiala y entrégala al voluntario; se muestra una sola vez por seguridad.
+          </p>
+        </div>
+      {% endif %}
+
+      <form method="post" action="{% url 'volunteers:restablecer_clave' voluntario.pk %}" class="action-row"
+            onsubmit="return confirm('¿Generar una nueva contraseña temporal para {{ voluntario.nombre_completo }}?');">
+        {% csrf_token %}
+        <label style="display: inline-flex; align-items: center; gap: 8px; margin: 0;">
+          <input type="checkbox" name="reset_mfa" value="1">
+          <span>Restablecer vinculación MFA (si cambió de dispositivo)</span>
+        </label>
+        <button type="submit" class="btn-orange">Generar Nueva Contraseña</button>
+      </form>
+    </div>
+  {% endif %}
+
   <div class="card">
     <h2 class="card-title">Información de la Ficha</h2>
     <div class="meta-grid">
@@ -340,5 +376,3 @@
     renderPlanillaDetalle();
   </script>
 {% endblock %}
-
-
