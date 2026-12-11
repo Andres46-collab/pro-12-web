@@ -1,4 +1,4 @@
-}"""
+"""
 Rutas del módulo 'volunteers' de PRO-12.
 """
 
