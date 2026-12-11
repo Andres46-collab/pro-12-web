@@ -3,7 +3,6 @@ Formularios para el módulo 'volunteers' de PRO-12.
 """
 
 from django import forms
-from django.core.exceptions import ValidationError
 
 from volunteers.models import (
     CategoriaDocumento,
@@ -30,7 +29,6 @@ class VoluntarioForm(forms.ModelForm):
     class Meta:
         model = Voluntario
         fields = [
-            "usuario",
             "rut",
             "nombres",
             "apellidos",

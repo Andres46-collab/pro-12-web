@@ -8,6 +8,7 @@ baja/eliminación administrativa y auditoría en MongoDB Atlas.
 
 import json
 import mimetypes
+import secrets
 from datetime import date
 from pathlib import Path
 
@@ -139,6 +140,35 @@ def _planilla_inicial_para_template(valor_guardado: str) -> str:
     except (ValueError, TypeError):
         pass
     return "{}"
+
+
+def _construir_filas_disponibilidad(valor_guardado: str) -> list[dict]:
+    planilla = {}
+    texto = (valor_guardado or "").strip()
+    if texto:
+        try:
+            parsed = json.loads(texto)
+            if isinstance(parsed, dict):
+                planilla = parsed
+        except (ValueError, TypeError):
+            planilla = {}
+
+    filas = []
+    for dia in DIAS_SEMANA_ORDEN:
+        bloques = planilla.get(dia)
+        activo = isinstance(bloques, list) and len(bloques) > 0
+        inicio = "09:00"
+        fin = "18:00"
+        if activo and isinstance(bloques[0], dict):
+            inicio = (bloques[0].get("inicio") or inicio).strip()
+            fin = (bloques[0].get("fin") or fin).strip()
+        filas.append({
+            "dia": dia,
+            "activo": activo,
+            "inicio": inicio,
+            "fin": fin,
+        })
+    return filas
 
 
 def _generar_username_desde_rut(rut_normalizado: str, email: str = "") -> str:
@@ -474,8 +504,35 @@ def detalle_voluntario_view(request, pk: int):
 def crear_voluntario_view(request):
     form = VoluntarioForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
-        voluntario = form.save()
-        messages.success(request, f"Voluntario {voluntario.nombre_completo} registrado correctamente.")
+        with transaction.atomic():
+            voluntario = form.save(commit=False)
+            if not voluntario.usuario_id:
+                clave_temporal = secrets.token_urlsafe(12)
+                voluntario.usuario = _crear_usuario_voluntario(
+                    rut_normalizado=voluntario.rut,
+                    nombres=voluntario.nombres,
+                    apellidos=voluntario.apellidos,
+                    email=voluntario.email,
+                    password=clave_temporal,
+                    telefono=voluntario.telefono,
+                )
+            voluntario.save()
+            form.save_m2m()
+
+        registrar_evento(
+            request=request,
+            accion=AccionAuditoria.ESTADO_ASIGNACION,
+            modelo_afectado="Voluntario",
+            objeto_id=voluntario.pk,
+            detalle=(
+                f"Voluntario creado desde gestión ({request.user}): "
+                f"{voluntario.rut} ({voluntario.nombre_completo}), usuario '{voluntario.usuario.username}'."
+            ),
+        )
+        messages.success(
+            request,
+            f"Voluntario {voluntario.nombre_completo} registrado correctamente (usuario: {voluntario.usuario.username}).",
+        )
         return redirect("volunteers:detalle", pk=voluntario.pk)
 
     return render(
@@ -708,6 +765,7 @@ def mi_portal_voluntario_view(request):
             "operativos_cancelados_fundacion": operativos_cancelados_fundacion,
             "metricas": metricas,
             "dias_semana": DIAS_SEMANA_ORDEN,
+            "filas_disponibilidad": _construir_filas_disponibilidad(voluntario.disponibilidad_horaria),
             "planilla_json_inicial": _planilla_inicial_para_template(voluntario.disponibilidad_horaria),
             "documentos": documentos,
             "form_documento": form_documento,
@@ -722,8 +780,16 @@ def actualizar_disponibilidad_portal_view(request):
     voluntario = get_object_or_404(Voluntario, usuario=request.user)
     disponible_general = request.POST.get("disponible_para_convocatoria") == "on"
 
-    planilla_raw = request.POST.get("disponibilidad_planilla_json") or "{}"
-    planilla_limpia, error_planilla = _parsear_planilla_disponibilidad(planilla_raw)
+    planilla_raw_dict = {}
+    for dia in DIAS_SEMANA_ORDEN:
+        if request.POST.get(f"dia_activo_{dia}") == "on":
+            inicio = (request.POST.get(f"hora_inicio_{dia}") or "").strip()
+            fin = (request.POST.get(f"hora_fin_{dia}") or "").strip()
+            planilla_raw_dict[dia] = [{"inicio": inicio, "fin": fin}]
+
+    planilla_limpia, error_planilla = _parsear_planilla_disponibilidad(
+        json.dumps(planilla_raw_dict, ensure_ascii=False)
+    )
     if error_planilla:
         messages.error(request, error_planilla)
         return redirect(f"{reverse('volunteers:mi_portal')}?tab=disponibilidad")
