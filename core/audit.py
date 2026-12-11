@@ -10,6 +10,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote_plus
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from pymongo import MongoClient
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 _mongo_client: MongoClient | None = None
 _mongo_deshabilitado: bool = False
+ZONA_CHILE = ZoneInfo("America/Santiago")
 
 
 class AccionAuditoria:
@@ -45,7 +47,7 @@ def _normalizar_uri_mongo(uri: str) -> str:
     limpia = (uri or "").strip()
     if not limpia:
         return ""
-    if "<usuario>" in limpia or "<password>" in limpia or "<cluster>" in limpia:
+    if "<usuario>" in limpia or "<password>" in limpia or "<cluster>" in limpia or "<db_password>" in limpia:
         return ""
 
     match = re.match(r"^(mongodb(?:\+srv)?://)([^/]+)(/.*)$", limpia)
@@ -120,6 +122,23 @@ def _calcular_hash_evento(payload: dict[str, Any], prev_hash: str) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _convertir_a_hora_chile(valor: Any) -> Any:
+    """Convierte un timestamp guardado en UTC a zona horaria America/Santiago para visualización."""
+    if isinstance(valor, datetime):
+        if valor.tzinfo is None:
+            valor = valor.replace(tzinfo=timezone.utc)
+        return valor.astimezone(ZONA_CHILE)
+    if isinstance(valor, str) and valor.strip():
+        try:
+            dt = datetime.fromisoformat(valor.strip())
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(ZONA_CHILE)
+        except ValueError:
+            return valor
+    return valor
+
+
 def registrar_evento(
     *,
     request=None,
@@ -184,7 +203,7 @@ def registrar_evento(
 
 
 def listar_eventos_auditoria(limite: int = 100, accion: str | None = None) -> list[dict[str, Any]]:
-    """Consulta los últimos eventos registrados en MongoDB Atlas ordenados por fecha descendente."""
+    """Consulta los últimos eventos registrados en MongoDB Atlas y convierte la hora a America/Santiago."""
     coleccion = obtener_coleccion_auditoria()
     if coleccion is None:
         return []
@@ -198,6 +217,7 @@ def listar_eventos_auditoria(limite: int = 100, accion: str | None = None) -> li
         eventos = []
         for doc in cursor:
             doc["id_str"] = str(doc.pop("_id", ""))
+            doc["timestamp_utc"] = _convertir_a_hora_chile(doc.get("timestamp_utc"))
             eventos.append(doc)
         return eventos
     except PyMongoError as exc:
