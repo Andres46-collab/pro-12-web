@@ -4,8 +4,8 @@ Incluye solicitud pública anti-bot, análisis y resolución de solicitudes para
 convocatoria automática al levantar operativo según distancia, anillos geográficos,
 disponibilidad horaria, disponibilidad general, estado activo y documentos vigentes,
 aceptación/rechazo con cupos FIFO, bloqueo SELECT FOR UPDATE, ventana de 2 horas,
-escalamiento automático al siguiente candidato, sección de operativos cancelados,
-edición/reactivación de operativos y líder de asistencia por mayor antigüedad.
+escalamiento automático al siguiente candidato, transición automática a EN_CURSO al
+completar quórum para habilitar asistencia y cierre administrativo.
 """
 
 import json
@@ -28,7 +28,12 @@ from accounts.rbac import roles_requeridos
 from core.audit import AccionAuditoria, registrar_evento
 from core.geo import CHOICES_COMUNAS, calcular_distancia_km
 from core.notifications import enviar_correo_convocatoria
-from field_ops.selectors import obtener_lider_asistencia_operativo
+from field_ops.models import CierreAdministrativoOperativo
+from field_ops.selectors import (
+    asistencia_habilitada_para_operativo,
+    obtener_lider_asistencia_operativo,
+    sincronizar_estado_por_quorum,
+)
 from missions.forms import AsignacionOperativoForm, OperativoForm
 from missions.models import AsignacionOperativo, Operativo, SolicitudAyuda
 from volunteers.models import DocumentoVoluntario, Voluntario
@@ -68,12 +73,6 @@ def _determinar_anillo_distancia(
     distancia_km: float,
     radio_max_km: int,
 ) -> int | None:
-    """
-    Determina el anillo geográfico del candidato:
-    - Anillo 1: misma comuna (0 km)
-    - Anillo 2: distancia <= 10 km
-    - Anillo 3: distancia <= 20 km (o hasta radio_max_km si es mayor)
-    """
     limite_superior = max(20, int(radio_max_km or 20))
     if distancia_km > limite_superior:
         return None
@@ -86,11 +85,6 @@ def _determinar_anillo_distancia(
 
 
 def _voluntario_tiene_disponibilidad_para_operativo(voluntario: Voluntario, operativo: Operativo) -> bool:
-    """
-    Verifica si el voluntario declaró disponibilidad acorde al día y hora de inicio del operativo.
-    Si la disponibilidad está vacía, no bloquea; si contiene planilla JSON, exige que el día
-    esté activo y que la hora del operativo caiga dentro de al menos un bloque horario.
-    """
     raw = (voluntario.disponibilidad_horaria or "").strip()
     if not raw:
         return True
@@ -126,16 +120,6 @@ def _voluntario_tiene_disponibilidad_para_operativo(voluntario: Voluntario, oper
 
 
 def _obtener_candidatos_convocatoria(operativo: Operativo, radio_km: int) -> list[dict]:
-    """
-    Filtra voluntarios elegibles sin exponer documentos ni datos sensibles de terceros
-    y los ordena por anillo geográfico (1 -> 2 -> 3), distancia y apellido:
-    1. Estado ACTIVO
-    2. Disponible para convocatoria (disponible_para_convocatoria=True)
-    3. Al menos un documento APROBADO y no vencido
-    4. No asignado previamente al mismo operativo
-    5. Distancia entre comuna del voluntario y comuna del operativo <= radio_km
-    6. Disponibilidad horaria acorde al día y hora del operativo
-    """
     hoy = timezone.localdate()
     asignados_ids = set(
         operativo.asignaciones.values_list("voluntario_id", flat=True)
@@ -195,7 +179,6 @@ def _obtener_candidatos_convocatoria(operativo: Operativo, radio_km: int) -> lis
 def _enviar_convocatorias_a_candidatos(
     request, operativo: Operativo, candidatos: list[dict], rol_operativo: str
 ) -> tuple[int, int]:
-    """Registra convocatorias iniciales y envía correo al portal del voluntario."""
     url_portal = f"{request.build_absolute_uri(reverse('volunteers:mi_portal'))}?tab=convocatorias"
     convocados_count = 0
     correos_enviados = 0
@@ -256,11 +239,6 @@ def _enviar_convocatorias_a_candidatos(
 
 
 def _convocar_siguiente_disponible(request, operativo: Operativo) -> Voluntario | None:
-    """
-    Cuando un voluntario rechaza o cancela una convocatoria (o vence su ventana de 2h),
-    busca al siguiente candidato apto más cercano (ordenado por anillo geográfico y distancia)
-    y le envía convocatoria.
-    """
     if operativo.estado == Operativo.EstadoOperativo.CANCELADO:
         return None
 
@@ -324,17 +302,11 @@ def _convocar_siguiente_disponible(request, operativo: Operativo) -> Voluntario 
 
 
 def _obtener_limite_ventana_convocatoria(asignacion: AsignacionOperativo) -> datetime:
-    """Retorna el instante límite (2 horas desde fecha_asignacion) para responder."""
     base_dt = asignacion.fecha_asignacion or timezone.now()
     return base_dt + timedelta(hours=VENTANA_CONVOCATORIA_HORAS)
 
 
 def _expirar_convocatorias_vencidas(request, operativo_lock: Operativo) -> int:
-    """
-    Revisa convocatorias en estado CONVOCADO cuya ventana de 2 horas haya expirado,
-    las pasa a BAJA y dispara el escalamiento al siguiente voluntario disponible.
-    Debe ejecutarse dentro de transaction.atomic() con operativo_lock ya bloqueado.
-    """
     ahora = timezone.now()
     limite_asignacion = ahora - timedelta(hours=VENTANA_CONVOCATORIA_HORAS)
 
@@ -377,7 +349,6 @@ def _expirar_convocatorias_vencidas(request, operativo_lock: Operativo) -> int:
 
 @require_http_methods(["GET", "POST"])
 def solicitar_ayuda_view(request):
-    """Formulario público con protección anti-bot para registrar solicitudes de ayuda."""
     enviada = False
     error = None
     form_data = {}
@@ -453,10 +424,6 @@ def solicitar_ayuda_view(request):
 @roles_requeridos("ADMIN", "COORDINADOR")
 @require_http_methods(["GET", "POST"])
 def detalle_solicitud_view(request, solicitud_id: int):
-    """
-    Abre una solicitud de ayuda para analizarla, levantar un operativo (enviando
-    convocatoria automática a voluntarios aptos) o rechazarla enviando respuesta al correo.
-    """
     solicitud = get_object_or_404(SolicitudAyuda, pk=solicitud_id)
 
     if solicitud.estado == SolicitudAyuda.EstadoSolicitud.NUEVA and request.method == "GET":
@@ -747,12 +714,12 @@ def crear_operativo_view(request):
 @roles_requeridos("ADMIN", "COORDINADOR")
 @require_http_methods(["GET", "POST"])
 def editar_operativo_view(request, pk: int):
-    """Permite editar un operativo y reactivarlo si fue cancelado por error."""
     operativo = get_object_or_404(Operativo, pk=pk)
     form = OperativoForm(request.POST or None, instance=operativo)
 
     if request.method == "POST" and form.is_valid():
         operativo_actualizado = form.save()
+        sincronizar_estado_por_quorum(operativo_actualizado, request=request)
         registrar_evento(
             request=request,
             accion=AccionAuditoria.ESTADO_ASIGNACION,
@@ -788,6 +755,8 @@ def detalle_operativo_view(request, pk: int):
         Operativo.objects.prefetch_related("asignaciones__voluntario"),
         pk=pk,
     )
+    sincronizar_estado_por_quorum(operativo, request=request)
+
     es_gestor = _es_rol_gestor(request.user)
     form_asignacion = None
 
@@ -821,6 +790,7 @@ def detalle_operativo_view(request, pk: int):
                             error,
                         )
             else:
+                sincronizar_estado_por_quorum(operativo, request=request)
                 url_portal = f"{request.build_absolute_uri(reverse('volunteers:mi_portal'))}?tab=convocatorias"
                 enviado, canal = enviar_correo_convocatoria(
                     destinatario_email=asignacion.voluntario.email,
@@ -860,6 +830,8 @@ def detalle_operativo_view(request, pk: int):
         and asignacion_lider.voluntario.usuario_id is not None
         and asignacion_lider.voluntario.usuario_id == request.user.pk
     )
+    asistencia_habilitada = asistencia_habilitada_para_operativo(operativo)
+    cierre_admin = CierreAdministrativoOperativo.objects.filter(operativo=operativo).first()
 
     voluntario_actual = getattr(request.user, "perfil_voluntario", None) or getattr(request.user, "voluntario", None)
     return render(
@@ -876,6 +848,8 @@ def detalle_operativo_view(request, pk: int):
             "radio_filtro": radio_filtro,
             "asignacion_lider": asignacion_lider,
             "es_lider_asistencia": es_lider_asistencia,
+            "asistencia_habilitada": asistencia_habilitada,
+            "cierre_admin": cierre_admin,
         },
     )
 
@@ -883,11 +857,6 @@ def detalle_operativo_view(request, pk: int):
 @login_required
 @require_http_methods(["POST"])
 def responder_convocatoria_view(request, asignacion_id: int):
-    """
-    Permite al voluntario dueño de la convocatoria (o a un gestor) aceptar ('CONFIRMADO')
-    o rechazar explícitamente ('BAJA') bajo lógica FIFO con bloqueo pesimista (SELECT FOR UPDATE),
-    control de ventana de respuesta de 2 horas y escalamiento automático al siguiente candidato.
-    """
     asignacion = get_object_or_404(
         AsignacionOperativo.objects.select_related("operativo", "voluntario"),
         pk=asignacion_id,
@@ -928,7 +897,6 @@ def responder_convocatoria_view(request, asignacion_id: int):
             .get(pk=asignacion.pk)
         )
 
-        # Procesa cualquier convocatoria vencida (> 2 horas) antes de evaluar cupos/respuesta
         _expirar_convocatorias_vencidas(request, operativo_lock)
         asignacion_lock.refresh_from_db()
 
@@ -941,6 +909,7 @@ def responder_convocatoria_view(request, asignacion_id: int):
                     f"Esta convocatoria ya cerró (ventana de {VENTANA_CONVOCATORIA_HORAS} horas expirada o dada de baja).",
                 )
             elif asignacion_lock.estado == AsignacionOperativo.EstadoAsignacion.CONFIRMADO:
+                sincronizar_estado_por_quorum(operativo_lock, request=request)
                 messages.info(request, "Tu cupo ya se encuentra confirmado.")
             else:
                 limite_ventana = _obtener_limite_ventana_convocatoria(asignacion_lock)
@@ -979,6 +948,8 @@ def responder_convocatoria_view(request, asignacion_id: int):
                         asignacion_lock.fecha_respuesta = timezone.now()
                         asignacion_lock.save()
 
+                        paso_a_activo = sincronizar_estado_por_quorum(operativo_lock, request=request)
+
                         registrar_evento(
                             request=request,
                             accion=AccionAuditoria.ESTADO_ASIGNACION,
@@ -989,10 +960,17 @@ def responder_convocatoria_view(request, asignacion_id: int):
                                 f"por {asignacion_lock.voluntario.nombre_completo} en '{operativo_lock.titulo}'."
                             ),
                         )
-                        messages.success(
-                            request,
-                            "Respuesta enviada al administrador: Convocatoria aceptada y cupo reservado por orden FIFO.",
-                        )
+                        if paso_a_activo:
+                            messages.success(
+                                request,
+                                "¡Quórum completado! El operativo pasó a EN CURSO y se habilitó la asistencia "
+                                "para el voluntario más antiguo aceptado.",
+                            )
+                        else:
+                            messages.success(
+                                request,
+                                "Respuesta enviada al administrador: Convocatoria aceptada y cupo reservado por orden FIFO.",
+                            )
 
         elif respuesta == "RECHAZAR":
             if asignacion_lock.estado == AsignacionOperativo.EstadoAsignacion.BAJA:
@@ -1096,6 +1074,7 @@ def actualizar_asignacion_view(request, asignacion_id: int):
     except ValidationError as exc:
         messages.error(request, " ".join(exc.messages))
     else:
+        paso_a_activo = sincronizar_estado_por_quorum(asignacion.operativo, request=request)
         registrar_evento(
             request=request,
             accion=AccionAuditoria.ESTADO_ASIGNACION,
@@ -1103,8 +1082,14 @@ def actualizar_asignacion_view(request, asignacion_id: int):
             objeto_id=asignacion.pk,
             detalle=f"Asignación de {asignacion.voluntario.rut} en '{asignacion.operativo.titulo}' -> {nuevo_estado}.",
         )
-        messages.success(
-            request,
-            f"Asignación de {asignacion.voluntario.nombre_completo} actualizada a {asignacion.get_estado_display()}.",
-        )
+        if paso_a_activo:
+            messages.success(
+                request,
+                "Asignación actualizada y quórum completado: el operativo pasó a EN CURSO.",
+            )
+        else:
+            messages.success(
+                request,
+                f"Asignación de {asignacion.voluntario.nombre_completo} actualizada a {asignacion.get_estado_display()}.",
+            )
     return redirect("missions:detalle", pk=asignacion.operativo.pk)

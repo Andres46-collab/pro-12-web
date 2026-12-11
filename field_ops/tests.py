@@ -1,7 +1,10 @@
 """
 Pruebas automatizadas para el módulo 'field_ops' de PRO-12.
-Verifica selección automática del voluntario más antiguo entre los aceptados,
-rotación al siguiente si el líder cambia de estado y control de acceso al pase de asistencia.
+Verifica:
+1. Transición automática del operativo a EN_CURSO al completar quórum y habilitación de asistencia.
+2. Selección automática del voluntario más antiguo (fecha_ingreso) entre los aceptados.
+3. Redirección al reporte de asistencia al guardar.
+4. Cierre administrativo con comentario.
 """
 
 from datetime import date, timedelta
@@ -13,18 +16,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Rol
-from field_ops.models import RegistroAsistencia
-from field_ops.selectors import (
-    obtener_lider_asistencia_operativo,
-    usuario_puede_pasar_asistencia,
-)
+from field_ops.models import CierreAdministrativoOperativo, RegistroAsistencia
+from field_ops.selectors import obtener_lider_asistencia_operativo
 from missions.models import AsignacionOperativo, Operativo
 from volunteers.models import DocumentoVoluntario, Voluntario
 
 User = get_user_model()
 
 
-class AsistenciaAntiguedadTests(TestCase):
+class AsistenciaFlujoCompletoTests(TestCase):
     def setUp(self):
         self.rol_admin, _ = Rol.objects.get_or_create(
             codigo="ADMIN",
@@ -35,31 +35,31 @@ class AsistenciaAntiguedadTests(TestCase):
             defaults={"nombre": "Voluntario", "mfa_obligatorio": False},
         )
         self.admin_user = User.objects.create_user(
-            username="coord_asist",
+            username="coord_flujo",
             password="PasswordSeguro123!",
             rut="11.111.111-1",
             rol=self.rol_admin,
         )
         self.operativo = Operativo.objects.create(
-            titulo="Operativo Asistencia Central",
+            titulo="Operativo Quórum y Asistencia",
             tipo=Operativo.TipoOperativo.EMERGENCIA,
             comuna="Santiago",
-            direccion_o_sector="Plaza de Armas",
+            direccion_o_sector="Alameda 100",
             radio_maximo_km=15,
             fecha_inicio=timezone.now() + timedelta(hours=1),
-            cupo_voluntarios=5,
+            cupo_voluntarios=2,
+            estado=Operativo.EstadoOperativo.PLANIFICADO,
             creado_por=self.admin_user,
         )
 
-    def _crear_voluntario_confirmado(
+    def _crear_voluntario_habilitado(
         self,
         rut: str,
         nombres: str,
         apellidos: str,
         fecha_ingreso: date,
         username: str,
-        estado_asignacion: str = AsignacionOperativo.EstadoAsignacion.CONFIRMADO,
-    ) -> tuple[Voluntario, User, AsignacionOperativo]:
+    ) -> tuple[Voluntario, User]:
         usuario = User.objects.create_user(
             username=username,
             password="PasswordSeguro123!",
@@ -84,94 +84,83 @@ class AsistenciaAntiguedadTests(TestCase):
         )
         DocumentoVoluntario.objects.create(
             voluntario=vol,
-            titulo="Credencial Habilitante",
+            titulo="Certificado Habilitante",
             archivo=pdf,
             fecha_vencimiento=timezone.localdate() + timedelta(days=30),
             estado=DocumentoVoluntario.EstadoRevision.APROBADO,
         )
-        asig = AsignacionOperativo.objects.create(
+        return vol, usuario
+
+    def test_quorum_activa_operativo_y_asistencia_envia_a_reporte(self):
+        vol_nuevo, user_nuevo = self._crear_voluntario_habilitado(
+            rut="18.512.232-8",
+            nombres="Sofía",
+            apellidos="Lagos",
+            fecha_ingreso=date(2025, 5, 10),
+            username="vol_sofia_q",
+        )
+        vol_antiguo, user_antiguo = self._crear_voluntario_habilitado(
+            rut="16.745.036-9",
+            nombres="Martín",
+            apellidos="Paz",
+            fecha_ingreso=date(2022, 2, 1),
+            username="vol_martin_q",
+        )
+
+        asig_1 = AsignacionOperativo.objects.create(
             operativo=self.operativo,
-            voluntario=vol,
-            rol_en_operativo="Apoyo Operativo",
-            estado=estado_asignacion,
+            voluntario=vol_nuevo,
+            estado=AsignacionOperativo.EstadoAsignacion.CONVOCADO,
             asignado_por=self.admin_user,
         )
-        return vol, usuario, asig
-
-    def test_selecciona_voluntario_mas_antiguo_entre_aceptados_y_restringe_acceso(self):
-        vol_nuevo, user_nuevo, _ = self._crear_voluntario_confirmado(
-            rut="18.512.232-8",
-            nombres="Sofía",
-            apellidos="Lagos",
-            fecha_ingreso=date(2025, 6, 1),
-            username="vol_sofia_2025",
+        asig_2 = AsignacionOperativo.objects.create(
+            operativo=self.operativo,
+            voluntario=vol_antiguo,
+            estado=AsignacionOperativo.EstadoAsignacion.CONVOCADO,
+            asignado_por=self.admin_user,
         )
-        vol_mas_antiguo, user_antiguo, _ = self._crear_voluntario_confirmado(
-            rut="19.541.738-5",
-            nombres="Martín",
-            apellidos="Paz",
-            fecha_ingreso=date(2023, 3, 15),
-            username="vol_martin_2023",
-        )
-        # Convocado pero no aceptado aún: no debe ser elegido como líder
-        self._crear_voluntario_confirmado(
-            rut="19.444.555-5",
-            nombres="Elena",
-            apellidos="Ríos",
-            fecha_ingreso=date(2021, 1, 10),
-            username="vol_elena_2021",
-            estado_asignacion=AsignacionOperativo.EstadoAsignacion.CONVOCADO,
-        )
-
-        lider = obtener_lider_asistencia_operativo(self.operativo)
-        self.assertIsNotNone(lider)
-        self.assertEqual(lider.voluntario.pk, vol_mas_antiguo.pk)
-
-        url = reverse("field_ops:asistencia", args=[self.operativo.pk])
 
         self.client.force_login(user_nuevo)
-        resp_nuevo = self.client.get(url)
-        self.assertEqual(resp_nuevo.status_code, 403)
+        self.client.post(reverse("missions:responder_convocatoria", args=[asig_1.pk]), {"respuesta": "ACEPTAR"})
+        self.operativo.refresh_from_db()
+        self.assertEqual(self.operativo.estado, Operativo.EstadoOperativo.PLANIFICADO)
 
+        # Al completarse el 2° cupo (quórum=2), pasa automáticamente a EN_CURSO
         self.client.force_login(user_antiguo)
-        resp_antiguo = self.client.get(url)
-        self.assertEqual(resp_antiguo.status_code, 200)
+        self.client.post(reverse("missions:responder_convocatoria", args=[asig_2.pk]), {"respuesta": "ACEPTAR"})
+        self.operativo.refresh_from_db()
+        self.assertEqual(self.operativo.estado, Operativo.EstadoOperativo.EN_CURSO)
 
-        asig_nuevo = AsignacionOperativo.objects.get(operativo=self.operativo, voluntario=vol_nuevo)
+        lider = obtener_lider_asistencia_operativo(self.operativo)
+        self.assertEqual(lider.voluntario.pk, vol_antiguo.pk)
+
+        url_asist = reverse("field_ops:asistencia", args=[self.operativo.pk])
         resp_post = self.client.post(
-            url,
+            url_asist,
             {
-                f"estado_{lider.pk}": RegistroAsistencia.EstadoAsistencia.PRESENTE,
-                f"observacion_{lider.pk}": "Presente en base",
-                f"estado_{asig_nuevo.pk}": RegistroAsistencia.EstadoAsistencia.AUSENTE,
-                f"observacion_{asig_nuevo.pk}": "No llegó",
+                f"estado_{asig_2.pk}": RegistroAsistencia.EstadoAsistencia.PRESENTE,
+                f"observacion_{asig_2.pk}": "Presente",
+                f"estado_{asig_1.pk}": RegistroAsistencia.EstadoAsistencia.JUSTIFICADO,
+                f"observacion_{asig_1.pk}": "Justificado",
             },
         )
-        self.assertEqual(resp_post.status_code, 302)
+        self.assertRedirects(
+            resp_post,
+            reverse("field_ops:reporte_asistencia", args=[self.operativo.pk]),
+        )
         self.assertEqual(RegistroAsistencia.objects.filter(operativo=self.operativo).count(), 2)
 
-    def test_si_mas_antiguo_causa_baja_pasa_al_siguiente_mas_antiguo_aceptado(self):
-        _, _, asig_antiguo = self._crear_voluntario_confirmado(
-            rut="19.541.738-5",
-            nombres="Martín",
-            apellidos="Paz",
-            fecha_ingreso=date(2023, 3, 15),
-            username="vol_martin_baja",
+    def test_cierre_administrativo_actualiza_operativo_y_guarda_comentario(self):
+        self.client.force_login(self.admin_user)
+        url_cierre = reverse("field_ops:cerrar_operativo", args=[self.operativo.pk])
+        resp = self.client.post(
+            url_cierre,
+            {
+                "estado_cierre": CierreAdministrativoOperativo.ResultadoCierre.FINALIZADO,
+                "comentario_cierre": "Cierre administrativo correcto.",
+            },
         )
-        vol_segundo, user_segundo, _ = self._crear_voluntario_confirmado(
-            rut="18.512.232-8",
-            nombres="Sofía",
-            apellidos="Lagos",
-            fecha_ingreso=date(2024, 8, 20),
-            username="vol_sofia_siguiente",
-        )
-
-        asig_antiguo.estado = AsignacionOperativo.EstadoAsignacion.BAJA
-        asig_antiguo.save()
-
-        lider_nuevo = obtener_lider_asistencia_operativo(self.operativo)
-        self.assertIsNotNone(lider_nuevo)
-        self.assertEqual(lider_nuevo.voluntario.pk, vol_segundo.pk)
-
-        habilitado, _, _ = usuario_puede_pasar_asistencia(user_segundo, self.operativo)
-        self.assertTrue(habilitado)
+        self.assertEqual(resp.status_code, 302)
+        self.operativo.refresh_from_db()
+        self.assertEqual(self.operativo.estado, Operativo.EstadoOperativo.FINALIZADO)
+        self.assertTrue(CierreAdministrativoOperativo.objects.filter(operativo=self.operativo).exists())

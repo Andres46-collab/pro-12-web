@@ -11,8 +11,8 @@
       </p>
     </div>
     <div class="action-row">
+      <a class="btn btn-secondary" href="{% url 'field_ops:reporte_asistencia' operativo.pk %}">Ver Reporte</a>
       <a class="btn btn-secondary" href="{% url 'missions:detalle' operativo.pk %}">Volver al operativo</a>
-      <a class="btn btn-secondary" href="{% url 'volunteers:mi_portal' %}">Mi Portal</a>
     </div>
   </div>
 
@@ -26,7 +26,7 @@
         Estado de convocatoria: <span class="pill pill-ok">{{ asignacion_lider.get_estado_display }}</span>
       </p>
       <p class="page-subtitle" style="margin-top: 6px; margin-bottom: 0;">
-        Se selecciona automáticamente al voluntario con fecha de ingreso más antigua dentro de los aceptados/confirmados de este operativo.
+        Al guardar la asistencia, serás dirigido automáticamente al reporte de asistencia del operativo.
       </p>
     {% else %}
       <p class="page-subtitle" style="margin: 0;">
@@ -103,7 +103,7 @@
 
       {% if filas %}
         <div class="action-row" style="margin-top: 16px;">
-          <button type="submit" class="btn-emerald">Guardar Asistencia</button>
+          <button type="submit" class="btn-emerald">Guardar y Enviar a Reporte de Asistencia</button>
         </div>
       {% endif %}
     </form>

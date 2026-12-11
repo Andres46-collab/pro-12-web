@@ -13,9 +13,10 @@
       </p>
     </div>
     <div class="action-row">
-      {% if es_lider_asistencia %}
+      {% if es_lider_asistencia and asistencia_habilitada %}
         <a class="btn btn-emerald" href="{% url 'field_ops:asistencia' operativo.pk %}">Pasar Asistencia</a>
       {% endif %}
+      <a class="btn btn-secondary" href="{% url 'field_ops:reporte_asistencia' operativo.pk %}">Reporte de Asistencia</a>
       {% if es_gestor %}
         <a class="btn btn-orange" href="{% url 'missions:editar' operativo.pk %}">Editar operativo</a>
       {% endif %}
@@ -58,7 +59,39 @@
     {% endif %}
   </div>
 
+  {% if cierre_admin %}
+    <div class="card" style="border-left: 5px solid #0f294a;">
+      <h2 class="card-title">Cierre Administrativo</h2>
+      <p style="margin: 0 0 6px;">
+        Estado: <strong>{{ cierre_admin.get_estado_cierre_display }}</strong> ·
+        Fecha: <strong>{{ cierre_admin.fecha_cierre }}</strong>
+        {% if cierre_admin.cerrado_por %} · Por: <strong>{{ cierre_admin.cerrado_por.get_username }}</strong>{% endif %}
+      </p>
+      <p style="margin: 0;">{{ cierre_admin.comentario_cierre }}</p>
+    </div>
+  {% endif %}
+
   {% if es_gestor %}
+    <div class="card">
+      <h2 class="card-title">Cierre Administrativo del Operativo</h2>
+      <p class="page-subtitle">Registra el cierre administrativo con comentario de resultado para trazabilidad y auditoría.</p>
+      <form method="post" action="{% url 'field_ops:cerrar_operativo' operativo.pk %}">
+        {% csrf_token %}
+        <div class="action-row" style="margin-bottom: 12px;">
+          <label for="id_estado_cierre">Estado de cierre:</label>
+          <select id="id_estado_cierre" name="estado_cierre">
+            <option value="FINALIZADO" {% if operativo.estado == "FINALIZADO" %}selected{% endif %}>Finalizado</option>
+            <option value="CANCELADO" {% if operativo.estado == "CANCELADO" %}selected{% endif %}>Cancelado</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom: 12px;">
+          <label for="id_comentario_cierre">Comentario de cierre administrativo *</label>
+          <textarea id="id_comentario_cierre" name="comentario_cierre" rows="3" required placeholder="Ej. Operativo ejecutado según planificación, asistencia consolidada.">{% if cierre_admin %}{{ cierre_admin.comentario_cierre }}{% endif %}</textarea>
+        </div>
+        <button type="submit" class="btn-orange">Guardar Cierre Administrativo</button>
+      </form>
+    </div>
+
     <div class="card">
       <h2 class="card-title">Voluntarios Convocados y Respuesta (Orden FIFO)</h2>
       <p class="page-subtitle">

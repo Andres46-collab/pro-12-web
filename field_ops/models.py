@@ -1,7 +1,6 @@
 """
 Modelos de dominio para el módulo 'field_ops' de PRO-12:
-Registro de asistencia en terreno con líder seleccionado automáticamente por antigüedad
-entre los voluntarios aceptados/confirmados del operativo.
+Registro de asistencia en terreno y cierre administrativo de operativos.
 """
 
 from django.conf import settings
@@ -76,3 +75,39 @@ class RegistroAsistencia(models.Model):
 
     def __str__(self) -> str:
         return f"{self.voluntario.nombre_completo} · {self.operativo.titulo} ({self.get_estado_display()})"
+
+
+class CierreAdministrativoOperativo(models.Model):
+    """Registro de cierre administrativo de un operativo."""
+
+    class ResultadoCierre(models.TextChoices):
+        FINALIZADO = "FINALIZADO", "Finalizado"
+        CANCELADO = "CANCELADO", "Cancelado"
+
+    operativo = models.OneToOneField(
+        Operativo,
+        on_delete=models.CASCADE,
+        related_name="cierre_administrativo",
+    )
+    estado_cierre = models.CharField(
+        max_length=15,
+        choices=ResultadoCierre.choices,
+        default=ResultadoCierre.FINALIZADO,
+    )
+    comentario_cierre = models.TextField()
+    cerrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cierres_operativos",
+    )
+    fecha_cierre = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "Cierre Administrativo de Operativo"
+        verbose_name_plural = "Cierres Administrativos de Operativos"
+        ordering = ["-fecha_cierre"]
+
+    def __str__(self) -> str:
+        return f"Cierre {self.operativo.titulo} ({self.get_estado_cierre_display()})"
