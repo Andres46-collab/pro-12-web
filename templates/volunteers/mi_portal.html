@@ -51,7 +51,7 @@
                 <td><strong>{{ asig.operativo.titulo }}</strong></td>
                 <td>{{ asig.operativo.comuna|default:"-" }}</td>
                 <td>{{ asig.operativo.fecha_inicio }}</td>
-                <td>{{ asig.get_rol_operativo_display|default:asig.rol_operativo|default:"-" }}</td>
+                <td>{{ asig.rol_en_operativo|default:"-" }}</td>
                 <td><span class="pill">{{ asig.get_estado_display }}</span></td>
                 <td>
                   <a class="btn btn-secondary" href="{% url 'missions:detalle' asig.operativo.pk %}">Ver operativo</a>
