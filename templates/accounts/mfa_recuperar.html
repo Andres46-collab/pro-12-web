@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Recuperar MFA por Correo — PRO-12</title>
+  <style>
+    body {
+      font-family: "Segoe UI", Arial, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+    .card {
+      background: #ffffff;
+      padding: 28px;
+      border-radius: 14px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 10px 24px rgba(15, 41, 74, 0.08);
+      width: 100%;
+      max-width: 430px;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 21px;
+      color: #0f294a;
+    }
+    p {
+      color: #475569;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .error {
+      background: #fee2e2;
+      color: #991b1b;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .info {
+      background: #eff6ff;
+      color: #1e3a8a;
+      border: 1px solid #bfdbfe;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    label {
+      display: block;
+      margin-bottom: 6px;
+      font-weight: bold;
+      font-size: 14px;
+      color: #0f294a;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 18px;
+      letter-spacing: 4px;
+      text-align: center;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      box-sizing: border-box;
+      margin-bottom: 14px;
+    }
+    .btn-primary {
+      width: 100%;
+      padding: 11px;
+      background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      font-size: 14.5px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      width: 100%;
+      padding: 10px;
+      background: #f8fafc;
+      color: #0f294a;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 16px;
+    }
+    .volver {
+      margin-top: 16px;
+      text-align: center;
+      font-size: 14px;
+    }
+    .volver a {
+      color: #1d4ed8;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Recuperar acceso MFA por correo</h1>
+    <p>
+      Si perdiste el código QR o tu app autenticadora, te enviaremos un código de 6 dígitos a tu correo
+      {% if correo_registrado %}<strong>({{ correo_registrado }})</strong>{% endif %}
+      para restablecer el MFA y escanear un nuevo QR por única vez.
+    </p>
+
+    {% if error %}
+      <div class="error">{{ error }}</div>
+    {% endif %}
+    {% if info %}
+      <div class="info">{{ info }}</div>
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="enviar_codigo">
+      <button type="submit" class="btn-secondary">Enviar código a mi correo</button>
+    </form>
+
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="accion" value="validar">
+      <label for="id_codigo_correo">Código recibido por correo (6 dígitos)</label>
+      <input
+        type="text"
+        id="id_codigo_correo"
+        name="codigo_correo"
+        inputmode="numeric"
+        maxlength="6"
+        pattern="[0-9 ]{6,7}"
+        autocomplete="one-time-code"
+        required
+      >
+      <button type="submit" class="btn-primary">Restablecer MFA y generar nuevo QR</button>
+    </form>
+
+    <div class="volver">
+      <a href="{% url 'accounts:mfa_verify' %}">Volver a verificación MFA</a>
+    </div>
+  </div>
+</body>
+</html>

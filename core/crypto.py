@@ -14,7 +14,7 @@ class CryptoConfigError(RuntimeError):
 
 @lru_cache(maxsize=1)
 def _obtener_fernet() -> Fernet:
-    clave = getattr(settings, "FERNET_SECRET_KEY", "").strip()
+    clave = (getattr(settings, "FERNET_SECRET_KEY", "") or "").strip()
     if not clave:
         raise CryptoConfigError(
             "Falta FERNET_SECRET_KEY en el entorno (.env). "

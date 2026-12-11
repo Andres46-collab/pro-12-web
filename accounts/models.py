@@ -1,10 +1,12 @@
 """
 Modelos de roles y usuarios para la aplicación 'accounts' del proyecto PRO-12.
-Integra validación de RUT chileno y cifrado simétrico para datos sensibles.
+Integra validación de RUT chileno, cifrado simétrico Fernet (AES-128),
+MFA TOTP por app autenticadora (QR de un solo escaneo), trazabilidad Ley 21.719
+y soporte para cuentas genéricas reutilizables (administración y secretaría) con
+actualización de datos del titular actual y cambio de contraseña.
 """
 
 from django.contrib.auth.models import AbstractUser
-from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -18,7 +20,7 @@ class Rol(models.Model):
     codigo = models.CharField(
         max_length=40,
         unique=True,
-        help_text="Identificador interno del rol (ej. VOLUNTARIO, COORDINADOR, ADMIN).",
+        help_text="Identificador interno del rol (ej. VOLUNTARIO, SECRETARIA, COORDINADOR, ADMIN).",
     )
     nombre = models.CharField(
         max_length=100,
@@ -47,8 +49,9 @@ class Rol(models.Model):
 class Usuario(AbstractUser):
     """
     Modelo de usuario de PRO-12.
-    Mantiene autenticación estándar de Django y suma RUT validado, rol,
-    teléfono cifrado en base de datos y configuración base para MFA TOTP.
+    Permite cuentas reutilizables de gestión (administrador / secretaría) donde se
+    conserva la cuenta y su configuración, pero se registra y actualiza el titular
+    (nombre real, RUT, correo de recuperación, teléfono y datos de gestión) y su clave.
     """
 
     rut = models.CharField(
@@ -65,6 +68,27 @@ class Usuario(AbstractUser):
         blank=True,
         help_text="Rol asignado al usuario dentro de la fundación.",
     )
+    nombre_titular = models.CharField(
+        max_length=150,
+        blank=True,
+        default="",
+        help_text="Nombre y apellido de la persona que ocupa actualmente la cuenta.",
+    )
+    cargo_o_area = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        help_text="Datos operativos o cargo actual (ej. Dirección Ejecutiva, Secretaría General).",
+    )
+    perfil_titular_configurado = models.BooleanField(
+        default=False,
+        help_text="Indica si el titular actual ya completó sus datos personales en la cuenta.",
+    )
+    fecha_reasignacion_titular = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Última fecha en que se actualizaron o reasignaron los datos del titular.",
+    )
     telefono_cifrado = models.TextField(
         blank=True,
         default="",
@@ -73,11 +97,25 @@ class Usuario(AbstractUser):
     mfa_secreto_cifrado = models.TextField(
         blank=True,
         default="",
-        help_text="Secreto TOTP cifrado para autenticación en dos pasos.",
+        help_text="Secreto TOTP cifrado para app autenticadora (QR de un solo escaneo).",
     )
     mfa_habilitado = models.BooleanField(
         default=False,
-        help_text="Indica si el usuario ya activó MFA TOTP.",
+        help_text="Indica si el usuario ya completó la vinculación inicial de MFA por app.",
+    )
+    consentimiento_datos_aceptado = models.BooleanField(
+        default=False,
+        help_text="Consentimiento explícito Ley 21.719 para tratamiento de datos.",
+    )
+    fecha_consentimiento_datos = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Marca de tiempo en que el titular otorgó su consentimiento.",
+    )
+    fecha_solicitud_baja = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Fecha de solicitud de supresión/baja (plazo legal de 30 días).",
     )
     fecha_actualizacion_perfil = models.DateTimeField(auto_now=True)
 
@@ -88,14 +126,12 @@ class Usuario(AbstractUser):
 
     @property
     def telefono(self) -> str:
-        """Devuelve el teléfono en texto plano descifrado desde telefono_cifrado."""
         if not self.telefono_cifrado:
             return ""
         return descifrar_texto(self.telefono_cifrado) or ""
 
     @telefono.setter
     def telefono(self, valor: str | None) -> None:
-        """Cifra el teléfono antes de guardarlo en telefono_cifrado."""
         if not valor:
             self.telefono_cifrado = ""
         else:
@@ -103,7 +139,6 @@ class Usuario(AbstractUser):
 
     @property
     def requiere_mfa(self) -> bool:
-        """Determina si el usuario requiere MFA por su rol o por ser staff/superuser."""
         if self.is_superuser or self.is_staff:
             return True
         if self.rol and self.rol.mfa_obligatorio:
@@ -118,9 +153,11 @@ class Usuario(AbstractUser):
     def save(self, *args, **kwargs) -> None:
         if self.rut:
             self.rut = validar_rut_chileno(self.rut)
+        if self.consentimiento_datos_aceptado and not self.fecha_consentimiento_datos:
+            self.fecha_consentimiento_datos = timezone.now()
         self.fecha_actualizacion_perfil = timezone.now()
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:
-        nombre = self.get_full_name().strip() or self.username
-        return f"{nombre} — RUT {self.rut}"
+        etiqueta = self.nombre_titular.strip() or self.get_full_name().strip() or self.username
+        return f"{etiqueta} ({self.username}) — RUT {self.rut}"

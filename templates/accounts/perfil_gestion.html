@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}PRO-12 · Perfil de Cuenta Reutilizable{% endblock %}
+
+{% block content %}
+  <div class="card" style="max-width: 720px; margin: 24px auto;">
+    <span class="pill" style="margin-bottom: 10px;">Cuenta Reutilizable · {{ usuario_cuenta.username }}</span>
+    <h1 class="page-title" style="margin-bottom: 6px;">Datos del Titular Actual y Seguridad</h1>
+    <p class="page-subtitle">
+      Esta cuenta se conserva y reutiliza si cambia la persona a cargo. Actualiza el nombre, RUT,
+      correo de recuperación, teléfono, datos operativos o tu contraseña sin perder la configuración base.
+    </p>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div class="alert" style="margin-bottom: 14px;">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+
+      {% if form.non_field_errors %}
+        <div class="errorlist" style="margin-bottom: 14px;">{{ form.non_field_errors }}</div>
+      {% endif %}
+
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px;">
+        <div>
+          <label for="{{ form.nombre_titular.id_for_label }}">{{ form.nombre_titular.label }}</label>
+          {{ form.nombre_titular }}
+          {% if form.nombre_titular.errors %}<div class="errorlist">{{ form.nombre_titular.errors }}</div>{% endif %}
+        </div>
+
+        <div>
+          <label for="{{ form.rut.id_for_label }}">{{ form.rut.label }}</label>
+          {{ form.rut }}
+          {% if form.rut.errors %}<div class="errorlist">{{ form.rut.errors }}</div>{% endif %}
+        </div>
+
+        <div>
+          <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+          {{ form.email }}
+          {% if form.email.errors %}<div class="errorlist">{{ form.email.errors }}</div>{% endif %}
+        </div>
+
+        <div>
+          <label for="{{ form.telefono.id_for_label }}">{{ form.telefono.label }}</label>
+          {{ form.telefono }}
+          {% if form.telefono.errors %}<div class="errorlist">{{ form.telefono.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      <div style="margin-top: 14px;">
+        <label for="{{ form.cargo_o_area.id_for_label }}">{{ form.cargo_o_area.label }}</label>
+        {{ form.cargo_o_area }}
+        {% if form.cargo_o_area.errors %}<div class="errorlist">{{ form.cargo_o_area.errors }}</div>{% endif %}
+      </div>
+
+      <hr style="margin: 22px 0; border: 0; border-top: 1px solid #e2e8f0;">
+
+      <h2 style="font-size: 17px; margin: 0 0 12px;">Cambiar contraseña de la cuenta</h2>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px;">
+        <div>
+          <label for="{{ form.password_actual.id_for_label }}">{{ form.password_actual.label }}</label>
+          {{ form.password_actual }}
+          {% if form.password_actual.errors %}<div class="errorlist">{{ form.password_actual.errors }}</div>{% endif %}
+        </div>
+
+        <div>
+          <label for="{{ form.nueva_password.id_for_label }}">{{ form.nueva_password.label }}</label>
+          {{ form.nueva_password }}
+          {% if form.nueva_password.errors %}<div class="errorlist">{{ form.nueva_password.errors }}</div>{% endif %}
+        </div>
+
+        <div>
+          <label for="{{ form.confirmar_password.id_for_label }}">{{ form.confirmar_password.label }}</label>
+          {{ form.confirmar_password }}
+          {% if form.confirmar_password.errors %}<div class="errorlist">{{ form.confirmar_password.errors }}</div>{% endif %}
+        </div>
+      </div>
+
+      <div style="margin-top: 18px; padding: 12px; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
+        <label style="display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer;">
+          {{ form.reiniciar_mfa_para_nuevo_titular }}
+          <span>{{ form.reiniciar_mfa_para_nuevo_titular.label }}</span>
+        </label>
+      </div>
+
+      <div style="display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap;">
+        <button type="submit" class="btn-orange">Guardar cambios</button>
+        <a href="{% url 'missions:lista' %}" class="btn-secondary" style="text-decoration: none;">Volver a operativos</a>
+      </div>
+    </form>
+  </div>
+{% endblock %}

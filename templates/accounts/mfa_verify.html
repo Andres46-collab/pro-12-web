@@ -22,7 +22,7 @@
       border: 1px solid #e2e8f0;
       box-shadow: 0 10px 24px rgba(15, 41, 74, 0.08);
       width: 100%;
-      max-width: 400px;
+      max-width: 410px;
     }
     h1 {
       margin-top: 0;
@@ -31,6 +31,7 @@
     }
     p {
       color: #475569;
+      font-size: 14px;
     }
     .error {
       background: #fee2e2;
@@ -39,6 +40,17 @@
       border-radius: 8px;
       margin-bottom: 16px;
       font-size: 14px;
+      font-weight: 600;
+    }
+    .info {
+      background: #eff6ff;
+      color: #1e3a8a;
+      border: 1px solid #bfdbfe;
+      padding: 10px 12px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 14px;
+      font-weight: 600;
     }
     label {
       display: block;
@@ -63,7 +75,8 @@
       border-color: #1d4ed8;
       box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
     }
-    button[type="submit"] {
+    .btn-primary {
+      display: block;
       width: 100%;
       padding: 12px;
       background: linear-gradient(135deg, #1d4ed8, #1e3a8a);
@@ -73,16 +86,22 @@
       font-size: 15px;
       font-weight: bold;
       cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      box-sizing: border-box;
     }
-    button[type="submit"]:hover {
+    .btn-primary:hover {
       filter: brightness(1.06);
     }
-    .volver {
+    .acciones-extra {
       margin-top: 16px;
       text-align: center;
       font-size: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
-    .volver a {
+    .acciones-extra a {
       color: #1d4ed8;
       text-decoration: none;
       font-weight: 600;
@@ -92,29 +111,37 @@
 <body>
   <div class="card">
     <h1>Verificación en dos pasos</h1>
-    <p>Ingresa el código de 6 dígitos de tu aplicación autenticadora.</p>
+    <p>Ingresa el código de 6 dígitos de tu aplicación autenticadora (Google Authenticator). Tienes un máximo de 5 intentos.</p>
 
     {% if error %}
       <div class="error">{{ error }}</div>
     {% endif %}
+    {% if info %}
+      <div class="info">{{ info }}</div>
+    {% endif %}
 
-    <form method="post">
-      {% csrf_token %}
-      <label for="codigo">Código de verificación</label>
-      <input
-        type="text"
-        id="codigo"
-        name="codigo"
-        inputmode="numeric"
-        maxlength="6"
-        pattern="[0-9 ]{6,7}"
-        autocomplete="one-time-code"
-        required
-      >
-      <button type="submit">Verificar código</button>
-    </form>
+    {% if bloqueado_mfa %}
+      <a href="{% url 'accounts:mfa_recuperar' %}" class="btn-primary">Ingresar código enviado por correo</a>
+    {% else %}
+      <form method="post">
+        {% csrf_token %}
+        <label for="codigo">Código de la app autenticadora</label>
+        <input
+          type="text"
+          id="codigo"
+          name="codigo"
+          inputmode="numeric"
+          maxlength="6"
+          pattern="[0-9 ]{6,7}"
+          autocomplete="one-time-code"
+          required
+        >
+        <button type="submit" class="btn-primary">Verificar código</button>
+      </form>
+    {% endif %}
 
-    <div class="volver">
+    <div class="acciones-extra">
+      <a href="{% url 'accounts:mfa_recuperar' %}">¿Perdiste tu app o código QR? Recuperar por correo</a>
       <a href="{% url 'accounts:login' %}">Volver al inicio de sesión</a>
     </div>
   </div>

@@ -1,7 +1,7 @@
 """
 Vistas de autenticación por RUT (voluntarios) y nombre genérico (administración/secretaría),
-verificación MFA (TOTP + códigos de respaldo), bloqueo por fuerza bruta
-y vinculación inicial mediante QR para PRO-12.
+MFA exclusivo por app autenticadora (QR de un solo escaneo, máximo 5 intentos con bloqueo y
+envío automático de código por correo vía Brevo), gestión de perfil reutilizable y baja Ley 21.719.
 """
 
 import base64
@@ -15,14 +15,18 @@ import pyotp
 import qrcode
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.db.models import Q
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from accounts.forms import PerfilCuentaGestionForm
 from core.audit import AccionAuditoria, registrar_evento
 from core.crypto import cifrar_texto, descifrar_texto
+from core.notifications import enviar_correo_transaccional
 from volunteers.models import Voluntario
 
 User = get_user_model()
@@ -30,18 +34,18 @@ User = get_user_model()
 SESSION_PRE_MFA_USER_ID = "pre_mfa_user_id"
 SESSION_SETUP_MFA_SECRET = "setup_mfa_secret"
 SESSION_LOGIN_MODE = "login_access_mode"
-SESSION_BACKUP_CODES_DISPLAY = "mfa_backup_codes_display"
 
 MODO_VOLUNTARIO = "VOLUNTARIO"
 MODO_GESTION = "GESTION"
 
 MAX_INTENTOS_FALLIDOS = 5
-VENTANA_BLOQUEO_SEGUNDOS = 15 * 60  # 15 minutos
-TIEMPO_SESION_SEGUNDOS = 30 * 60    # 30 minutos
+MAX_INTENTOS_MFA = 5
+VENTANA_BLOQUEO_SEGUNDOS = 15 * 60       # 15 minutos
+TIEMPO_SESION_SEGUNDOS = 300             # 5 minutos (sincronizado con InactividadSesionMiddleware)
+RECUPERACION_MFA_TTL_SEGUNDOS = 10 * 60  # 10 minutos para el código enviado por correo
 
 
 def _normalizar_rut_busqueda(valor: str) -> str:
-    """Devuelve el RUT limpio en formato 12345678-9 (sin puntos y con guion antes del DV)."""
     limpio = re.sub(r"[^0-9kK]", "", (valor or "").strip()).upper()
     if len(limpio) < 2:
         return (valor or "").strip()
@@ -107,44 +111,121 @@ def _limpiar_intentos_fallidos(identificador_ingresado: str, ip: str) -> None:
     cache.delete(_clave_cache_intentos(identificador_ingresado, ip))
 
 
-def _generar_codigos_respaldo(cantidad: int = 8) -> list[str]:
-    return [f"{secrets.randbelow(10**8):08d}" for _ in range(cantidad)]
+def _clave_cache_intentos_mfa(user_id: int, ip: str) -> str:
+    digest = hashlib.sha256(f"mfa:{user_id}:{ip}".encode("utf-8")).hexdigest()[:24]
+    return f"pro12_mfa_fail_{digest}"
 
 
-def _hash_codigo_respaldo(codigo: str) -> str:
-    limpio = re.sub(r"[^0-9A-Za-z]", "", (codigo or "").strip()).upper()
-    return hashlib.sha256(limpio.encode("utf-8")).hexdigest()
+def _obtener_estado_bloqueo_mfa(user_id: int, ip: str) -> tuple[bool, int]:
+    clave = _clave_cache_intentos_mfa(user_id, ip)
+    data = cache.get(clave) or {}
+    bloqueado_hasta = int(data.get("bloqueado_hasta") or 0)
+    ahora = int(time.time())
+    if bloqueado_hasta > ahora:
+        return True, bloqueado_hasta - ahora
+    return False, 0
 
 
-def _guardar_codigos_respaldo_en_usuario(user, codigos_planos: list[str]) -> None:
-    hashes = [_hash_codigo_respaldo(c) for c in codigos_planos]
-    for attr in ("mfa_codigos_respaldo", "mfa_backup_codes", "codigos_respaldo_mfa"):
-        if hasattr(user, attr):
-            setattr(user, attr, hashes)
-            try:
-                user.save(update_fields=[attr])
-            except Exception:
-                user.save()
-            return
+def _registrar_intento_fallido_mfa(user_id: int, ip: str) -> tuple[int, bool, int]:
+    clave = _clave_cache_intentos_mfa(user_id, ip)
+    ahora = int(time.time())
+    data = cache.get(clave) or {"intentos": 0, "bloqueado_hasta": 0}
+    if int(data.get("bloqueado_hasta") or 0) > ahora:
+        return (
+            int(data.get("intentos") or MAX_INTENTOS_MFA),
+            True,
+            int(data["bloqueado_hasta"]) - ahora,
+        )
+
+    intentos = int(data.get("intentos") or 0) + 1
+    bloqueado = False
+    restante = 0
+    bloqueado_hasta = 0
+    if intentos >= MAX_INTENTOS_MFA:
+        bloqueado = True
+        restante = VENTANA_BLOQUEO_SEGUNDOS
+        bloqueado_hasta = ahora + VENTANA_BLOQUEO_SEGUNDOS
+
+    cache.set(
+        clave,
+        {"intentos": intentos, "bloqueado_hasta": bloqueado_hasta},
+        timeout=VENTANA_BLOQUEO_SEGUNDOS,
+    )
+    return intentos, bloqueado, restante
 
 
-def _consumir_codigo_respaldo_si_valido(user, codigo_ingresado: str) -> bool:
-    limpio = re.sub(r"[^0-9A-Za-z]", "", (codigo_ingresado or "").strip()).upper()
-    if len(limpio) != 8:
-        return False
-    hash_ingresado = _hash_codigo_respaldo(limpio)
-    for attr in ("mfa_codigos_respaldo", "mfa_backup_codes", "codigos_respaldo_mfa"):
-        if hasattr(user, attr):
-            actuales = getattr(user, attr) or []
-            if isinstance(actuales, list) and hash_ingresado in actuales:
-                restantes = [h for h in actuales if h != hash_ingresado]
-                setattr(user, attr, restantes)
-                try:
-                    user.save(update_fields=[attr])
-                except Exception:
-                    user.save()
-                return True
-    return False
+def _limpiar_intentos_fallidos_mfa(user_id: int, ip: str) -> None:
+    cache.delete(_clave_cache_intentos_mfa(user_id, ip))
+
+
+def _clave_cache_recuperacion_mfa(user_id: int) -> str:
+    return f"pro12_mfa_reset_code_{user_id}"
+
+
+def _enviar_codigo_recuperacion_mfa(user, motivo_bloqueo: bool = False) -> tuple[bool, str]:
+    correo = (getattr(user, "email", "") or "").strip()
+    if not correo:
+        return False, "Tu cuenta no tiene un correo electrónico registrado para enviar el código."
+
+    codigo = f"{secrets.randbelow(10**6):06d}"
+    codigo_hash = hashlib.sha256(codigo.encode("utf-8")).hexdigest()
+    cache.set(
+        _clave_cache_recuperacion_mfa(user.pk),
+        {"hash": codigo_hash, "intentos": 0},
+        timeout=RECUPERACION_MFA_TTL_SEGUNDOS,
+    )
+
+    nombre_dest = user.nombre_titular or user.first_name or user.get_username()
+    if motivo_bloqueo:
+        asunto = "[PRO-12] Bloqueo MFA por intentos fallidos — Código de desbloqueo"
+        intro = (
+            "Se detectaron 5 intentos fallidos al verificar el código MFA de tu cuenta en PRO-12, "
+            "por lo que el acceso MFA quedó bloqueado por seguridad."
+        )
+    else:
+        asunto = "[PRO-12] Código para restablecer tu autenticación MFA"
+        intro = "Solicitaste restablecer tu MFA en PRO-12."
+
+    cuerpo = (
+        f"Hola {nombre_dest},\n\n"
+        f"{intro}\n"
+        f"Tu código de recuperación de 6 dígitos es: {codigo}\n\n"
+        f"Este código vence en 10 minutos. Ingrésalo en la pantalla de recuperación MFA para "
+        f"desbloquear la cuenta y escanear un nuevo código QR por única vez.\n\n"
+        f"Si tú no realizaste esta acción, cambia tu contraseña de inmediato."
+    )
+
+    enviado, detalle_canal = enviar_correo_transaccional(
+        destinatario_email=correo,
+        destinatario_nombre=nombre_dest,
+        asunto=asunto,
+        cuerpo=cuerpo,
+    )
+    if not enviado:
+        return False, f"No se pudo enviar el correo de recuperación ({detalle_canal})."
+    return True, correo
+
+
+def _validar_y_consumir_codigo_recuperacion_mfa(user_id: int, codigo_ingresado: str) -> tuple[bool, str]:
+    clave = _clave_cache_recuperacion_mfa(user_id)
+    data = cache.get(clave)
+    if not data:
+        return False, "El código enviado al correo expiró o no fue solicitado. Solicita uno nuevo."
+
+    intentos = int(data.get("intentos") or 0)
+    if intentos >= 5:
+        cache.delete(clave)
+        return False, "Se excedió el número de intentos para este código. Solicita un nuevo código por correo."
+
+    limpio = (codigo_ingresado or "").strip().replace(" ", "")
+    hash_ingresado = hashlib.sha256(limpio.encode("utf-8")).hexdigest()
+    if secrets.compare_digest(hash_ingresado, data.get("hash") or ""):
+        cache.delete(clave)
+        return True, ""
+
+    data["intentos"] = intentos + 1
+    cache.set(clave, data, timeout=RECUPERACION_MFA_TTL_SEGUNDOS)
+    return False, "El código ingresado no coincide con el enviado a tu correo."
 
 
 def _obtener_codigo_rol(user) -> str:
@@ -172,9 +253,6 @@ def _es_usuario_voluntario(user) -> bool:
 
 
 def _validar_acceso_segun_modo(user, modo_acceso: str) -> tuple[bool, str | None]:
-    """
-    Valida estrictamente que el usuario tenga el rol y registro correspondiente al modo elegido.
-    """
     modo = (modo_acceso or MODO_VOLUNTARIO).strip().upper()
 
     if modo == MODO_GESTION:
@@ -187,24 +265,13 @@ def _validar_acceso_segun_modo(user, modo_acceso: str) -> tuple[bool, str | None
 
     codigo = _obtener_codigo_rol(user)
     if codigo != MODO_VOLUNTARIO:
-        return (
-            False,
-            "No se encontró registro de voluntario para este RUT.",
-        )
+        return False, "No se encontró registro de voluntario para este RUT."
     if not Voluntario.objects.filter(usuario=user).exists():
-        return (
-            False,
-            "No se encontró una ficha de voluntario asociada a este RUT.",
-        )
+        return False, "No se encontró una ficha de voluntario asociada a este RUT."
     return True, None
 
 
 def _requiere_mfa(user, modo_acceso: str = "") -> bool:
-    """
-    Determina si el usuario debe pasar por vinculación QR / verificación MFA TOTP.
-    Es obligatorio para roles de gestión (ADMIN, COORDINADOR, SECRETARIA, superuser/staff)
-    y si el rol o usuario lo tienen habilitado.
-    """
     codigo = _obtener_codigo_rol(user)
     rol = getattr(user, "rol", None)
     mfa_por_rol = bool(getattr(rol, "mfa_obligatorio", False))
@@ -214,15 +281,10 @@ def _requiere_mfa(user, modo_acceso: str = "") -> bool:
         or bool(getattr(user, "is_superuser", False))
         or bool(getattr(user, "is_staff", False))
     )
-    return bool(
-        es_gestion
-        or mfa_por_rol
-        or getattr(user, "mfa_habilitado", False)
-    )
+    return bool(es_gestion or mfa_por_rol or getattr(user, "mfa_habilitado", False))
 
 
 def _generar_qr_base64(otp_uri: str) -> str:
-    """Genera un código QR en PNG codificado en Base64 para incrustar directo en el HTML."""
     qr = qrcode.QRCode(box_size=6, border=2)
     qr.add_data(otp_uri)
     qr.make(fit=True)
@@ -233,10 +295,6 @@ def _generar_qr_base64(otp_uri: str) -> str:
 
 
 def _buscar_usuario_gestion_por_nombre(nombre_ingresado: str):
-    """
-    Busca una cuenta de administración o secretaría por nombre genérico o username
-    (sin exigir RUT).
-    """
     texto = (nombre_ingresado or "").strip()
     if not texto:
         return None
@@ -250,7 +308,7 @@ def _buscar_usuario_gestion_por_nombre(nombre_ingresado: str):
 
     filtro_nombre = Q()
     for v in variantes:
-        filtro_nombre |= Q(username__iexact=v) | Q(first_name__iexact=v)
+        filtro_nombre |= Q(username__iexact=v)
 
     filtro_gestion = (
         Q(is_staff=True)
@@ -262,9 +320,6 @@ def _buscar_usuario_gestion_por_nombre(nombre_ingresado: str):
 
 
 def _buscar_usuario_por_rut(rut_ingresado: str):
-    """
-    Busca una cuenta por su RUT registrado (aceptando con o sin puntos) o por username igual al RUT.
-    """
     texto = (rut_ingresado or "").strip()
     if not texto:
         return None
@@ -301,13 +356,11 @@ def _completar_ingreso(request, user, modo_acceso: str):
     request.session.pop(SESSION_PRE_MFA_USER_ID, None)
     request.session.pop(SESSION_SETUP_MFA_SECRET, None)
     request.session.pop(SESSION_LOGIN_MODE, None)
-    request.session.pop(SESSION_BACKUP_CODES_DISPLAY, None)
 
-    # Descarta mensajes pendientes previos (por ejemplo, al cerrar sesión) para un ingreso limpio
     list(messages.get_messages(request))
 
     identificador_log = (
-        (user.first_name or user.get_username())
+        user.nombre_titular or user.first_name or user.get_username()
         if modo_acceso == MODO_GESTION
         else (user.rut or user.get_username())
     )
@@ -316,20 +369,22 @@ def _completar_ingreso(request, user, modo_acceso: str):
         accion=AccionAuditoria.LOGIN_EXITOSO,
         modelo_afectado="Usuario",
         objeto_id=user.pk,
-        detalle=f"Ingreso ({identificador_log}) en modo {modo_acceso}.",
+        detalle=f"Ingreso ({identificador_log} / {user.username}) en modo {modo_acceso}.",
     )
 
     if modo_acceso == MODO_GESTION:
+        if not getattr(user, "perfil_titular_configurado", False):
+            messages.info(
+                request,
+                "Completa o actualiza los datos del titular actual para esta cuenta de gestión.",
+            )
+            return redirect("accounts:perfil_gestion"), None
         return redirect("missions:lista"), None
     return redirect("volunteers:mi_portal"), None
 
 
 @require_http_methods(["GET", "POST"])
 def login_view(request):
-    """
-    Autenticación por RUT para voluntarios y por nombre genérico para administración/secretaría,
-    con control de intentos fallidos, MFA TOTP en gestión y sesión de 30 min.
-    """
     error = None
     identificador_ingresado = ""
     modo_acceso = (
@@ -407,9 +462,9 @@ def login_view(request):
                     if _requiere_mfa(user, modo_acceso):
                         request.session[SESSION_PRE_MFA_USER_ID] = user.pk
                         request.session[SESSION_LOGIN_MODE] = modo_acceso
-                        if not getattr(user, "mfa_secreto_cifrado", ""):
-                            return redirect("accounts:mfa_setup")
-                        return redirect("accounts:mfa_verify")
+                        if getattr(user, "mfa_habilitado", False) and getattr(user, "mfa_secreto_cifrado", ""):
+                            return redirect("accounts:mfa_verify")
+                        return redirect("accounts:mfa_setup")
 
                     respuesta, motivo = _completar_ingreso(request, user, modo_acceso)
                     if respuesta is not None:
@@ -449,10 +504,6 @@ def login_view(request):
 
 @require_http_methods(["GET", "POST"])
 def mfa_setup_view(request):
-    """
-    Permite vincular el dispositivo autenticador mediante QR una única vez,
-    genera 8 códigos de respaldo y completa el ingreso de forma continua al validar el código.
-    """
     user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
     modo_acceso = request.session.get(SESSION_LOGIN_MODE) or MODO_VOLUNTARIO
     if not user_id:
@@ -477,7 +528,7 @@ def mfa_setup_view(request):
             },
         )
 
-    if getattr(user, "mfa_secreto_cifrado", ""):
+    if getattr(user, "mfa_habilitado", False) and getattr(user, "mfa_secreto_cifrado", ""):
         request.session.pop(SESSION_SETUP_MFA_SECRET, None)
         return redirect("accounts:mfa_verify")
 
@@ -488,7 +539,7 @@ def mfa_setup_view(request):
 
     totp = pyotp.TOTP(secret)
     otp_uri = totp.provisioning_uri(
-        name=user.email or user.first_name or user.get_username(),
+        name=user.email or user.nombre_titular or user.get_username(),
         issuer_name="PRO-12 Comunidad",
     )
     qr_base64 = _generar_qr_base64(otp_uri)
@@ -496,23 +547,19 @@ def mfa_setup_view(request):
 
     if request.method == "POST":
         codigo = (request.POST.get("codigo") or "").strip().replace(" ", "")
-        if totp.verify(codigo, valid_window=1):
+        if len(codigo) == 6 and codigo.isdigit() and totp.verify(codigo, valid_window=1):
             user.mfa_secreto_cifrado = cifrar_texto(secret)
             user.mfa_habilitado = True
             user.save(update_fields=["mfa_secreto_cifrado", "mfa_habilitado"])
-
-            codigos_respaldo = _generar_codigos_respaldo(8)
-            _guardar_codigos_respaldo_en_usuario(user, codigos_respaldo)
             request.session.pop(SESSION_SETUP_MFA_SECRET, None)
-            request.session.pop(SESSION_BACKUP_CODES_DISPLAY, None)
 
-            etiqueta_usuario = user.first_name or user.get_username()
+            etiqueta_usuario = user.nombre_titular or user.first_name or user.get_username()
             registrar_evento(
                 request=request,
                 accion=AccionAuditoria.MFA_VERIFICADO,
                 modelo_afectado="Usuario",
                 objeto_id=user.pk,
-                detalle=f"Vinculación inicial MFA y 8 códigos de respaldo generados para {etiqueta_usuario}.",
+                detalle=f"Vinculación única de MFA por app autenticadora completada para {etiqueta_usuario}.",
             )
 
             respuesta, motivo = _completar_ingreso(request, user, modo_acceso)
@@ -520,7 +567,7 @@ def mfa_setup_view(request):
                 return respuesta
             error = motivo
         else:
-            error = "El código de 6 dígitos no coincide. Verifica la hora de tu celular e inténtalo de nuevo."
+            error = "El código de 6 dígitos no coincide con la app autenticadora. Verifica la hora del teléfono e inténtalo de nuevo."
 
     return render(
         request,
@@ -535,7 +582,10 @@ def mfa_setup_view(request):
 
 @require_http_methods(["GET", "POST"])
 def mfa_verify_view(request):
-    """Valida el código TOTP de 6 dígitos o un código de respaldo de un solo uso."""
+    """
+    Valida el código TOTP de 6 dígitos desde la app autenticadora con un máximo de 5 intentos.
+    Al 5.º intento fallido bloquea la verificación MFA y envía automáticamente un código por correo.
+    """
     user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
     modo_acceso = request.session.get(SESSION_LOGIN_MODE) or MODO_VOLUNTARIO
     if not user_id:
@@ -559,44 +609,275 @@ def mfa_verify_view(request):
             },
         )
 
-    if not getattr(user, "mfa_secreto_cifrado", ""):
+    if not getattr(user, "mfa_habilitado", False) or not getattr(user, "mfa_secreto_cifrado", ""):
         return redirect("accounts:mfa_setup")
 
-    secret = descifrar_texto(user.mfa_secreto_cifrado)
+    ip_cliente = _obtener_ip_cliente(request)
+    bloqueado_mfa, seg_restantes = _obtener_estado_bloqueo_mfa(user.pk, ip_cliente)
     error = None
+    info = None
 
-    if request.method == "POST":
-        codigo = (request.POST.get("codigo") or "").strip().replace(" ", "")
-        totp = pyotp.TOTP(secret)
-        valido_totp = totp.verify(codigo, valid_window=1)
-        valido_respaldo = (
-            False
-            if valido_totp
-            else _consumir_codigo_respaldo_si_valido(user, codigo)
+    if bloqueado_mfa:
+        minutos = max(1, (seg_restantes + 59) // 60)
+        error = (
+            f"Has superado los {MAX_INTENTOS_MFA} intentos de verificación MFA. "
+            f"La verificación quedó bloqueada por {minutos} min y enviamos un código de recuperación a tu correo."
         )
 
-        if valido_totp or valido_respaldo:
-            etiqueta_usuario = user.first_name or user.get_username()
-            detalle_mfa = (
-                f"Verificación MFA TOTP exitosa para {etiqueta_usuario}."
-                if valido_totp
-                else f"Verificación MFA mediante código de respaldo de un solo uso para {etiqueta_usuario}."
-            )
+    if request.method == "POST" and not bloqueado_mfa:
+        codigo = (request.POST.get("codigo") or "").strip().replace(" ", "")
+        secret = descifrar_texto(user.mfa_secreto_cifrado)
+        totp = pyotp.TOTP(secret)
+
+        if len(codigo) == 6 and codigo.isdigit() and totp.verify(codigo, valid_window=1):
+            _limpiar_intentos_fallidos_mfa(user.pk, ip_cliente)
+            etiqueta_usuario = user.nombre_titular or user.first_name or user.get_username()
             registrar_evento(
                 request=request,
                 accion=AccionAuditoria.MFA_VERIFICADO,
                 modelo_afectado="Usuario",
                 objeto_id=user.pk,
-                detalle=detalle_mfa,
+                detalle=f"Verificación MFA por app autenticadora exitosa para {etiqueta_usuario}.",
             )
             respuesta, motivo = _completar_ingreso(request, user, modo_acceso)
             if respuesta is not None:
                 return respuesta
             error = motivo
         else:
-            error = "Código MFA o código de respaldo inválido o expirado."
+            intentos, ahora_bloqueado, seg_rest = _registrar_intento_fallido_mfa(
+                user.pk, ip_cliente
+            )
+            if ahora_bloqueado:
+                bloqueado_mfa = True
+                ok_envio, res_envio = _enviar_codigo_recuperacion_mfa(
+                    user, motivo_bloqueo=True
+                )
+                registrar_evento(
+                    request=request,
+                    accion=AccionAuditoria.LOGIN_FALLIDO,
+                    modelo_afectado="Usuario",
+                    objeto_id=user.pk,
+                    detalle=(
+                        f"Bloqueo MFA tras {MAX_INTENTOS_MFA} intentos fallidos. "
+                        f"Código por correo enviado: {'sí' if ok_envio else 'no'}."
+                    ),
+                )
+                if ok_envio:
+                    error = (
+                        f"Has superado los {MAX_INTENTOS_MFA} intentos MFA. "
+                        f"Verificación bloqueada y enviamos un código de desbloqueo a {res_envio}."
+                    )
+                    info = "Ingresa el código recibido en tu correo para desbloquear y generar un nuevo QR."
+                else:
+                    error = (
+                        f"Has superado los {MAX_INTENTOS_MFA} intentos MFA. "
+                        f"Verificación bloqueada por 15 min ({res_envio})."
+                    )
+            else:
+                restantes = MAX_INTENTOS_MFA - intentos
+                error = (
+                    f"Código MFA inválido o expirado. Te quedan {restantes} intento(s) "
+                    f"antes del bloqueo y envío de código por correo."
+                )
+                registrar_evento(
+                    request=request,
+                    accion=AccionAuditoria.LOGIN_FALLIDO,
+                    modelo_afectado="Usuario",
+                    objeto_id=user.pk,
+                    detalle=f"Intento MFA fallido (#{intentos}/{MAX_INTENTOS_MFA}).",
+                )
 
-    return render(request, "accounts/mfa_verify.html", {"error": error})
+    return render(
+        request,
+        "accounts/mfa_verify.html",
+        {
+            "error": error,
+            "info": info,
+            "bloqueado_mfa": bloqueado_mfa,
+        },
+    )
+
+
+@require_http_methods(["GET", "POST"])
+def mfa_recuperar_correo_view(request):
+    user_id = request.session.get(SESSION_PRE_MFA_USER_ID)
+    modo_acceso = request.session.get(SESSION_LOGIN_MODE) or MODO_VOLUNTARIO
+    if not user_id:
+        return redirect("accounts:login")
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if not user:
+        return redirect("accounts:login")
+
+    error = None
+    info = None
+    ip_cliente = _obtener_ip_cliente(request)
+
+    if request.method == "POST":
+        accion_form = (request.POST.get("accion") or "validar").strip()
+
+        if accion_form == "enviar_codigo":
+            ok, resultado = _enviar_codigo_recuperacion_mfa(user, motivo_bloqueo=False)
+            if ok:
+                info = f"Enviamos un código de 6 dígitos a {resultado} (válido por 10 minutos)."
+            else:
+                error = resultado
+        else:
+            codigo_ingresado = (request.POST.get("codigo_correo") or "").strip().replace(" ", "")
+            valido, motivo = _validar_y_consumir_codigo_recuperacion_mfa(user.pk, codigo_ingresado)
+            if valido:
+                user.mfa_secreto_cifrado = ""
+                user.mfa_habilitado = False
+                user.save(update_fields=["mfa_secreto_cifrado", "mfa_habilitado"])
+                request.session.pop(SESSION_SETUP_MFA_SECRET, None)
+                _limpiar_intentos_fallidos_mfa(user.pk, ip_cliente)
+
+                registrar_evento(
+                    request=request,
+                    accion=AccionAuditoria.MFA_VERIFICADO,
+                    modelo_afectado="Usuario",
+                    objeto_id=user.pk,
+                    detalle="MFA desbloqueado/restablecido mediante código enviado por correo; habilitado nuevo QR de un solo uso.",
+                )
+                return redirect("accounts:mfa_setup")
+            error = motivo
+
+    return render(
+        request,
+        "accounts/mfa_recuperar.html",
+        {
+            "error": error,
+            "info": info,
+            "correo_registrado": getattr(user, "email", "") or "",
+            "modo_acceso": modo_acceso,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def perfil_gestion_view(request):
+    if not _es_usuario_gestion(request.user):
+        messages.error(request, "Esta sección es exclusiva para cuentas de administración o secretaría.")
+        return redirect("volunteers:mi_portal")
+
+    usuario = request.user
+    valores_iniciales = {
+        "nombre_titular": usuario.nombre_titular or usuario.get_full_name() or "",
+        "rut": usuario.rut or "",
+        "email": usuario.email or "",
+        "telefono": usuario.telefono or "",
+        "cargo_o_area": usuario.cargo_o_area or "",
+        "reiniciar_mfa_para_nuevo_titular": False,
+    }
+
+    if request.method == "POST":
+        form = PerfilCuentaGestionForm(request.POST, usuario=usuario)
+        if form.is_valid():
+            datos = form.cleaned_data
+            cambio_rut_o_titular = (
+                datos["rut"] != (usuario.rut or "")
+                or datos["nombre_titular"] != (usuario.nombre_titular or "")
+            )
+
+            usuario.nombre_titular = datos["nombre_titular"]
+            usuario.rut = datos["rut"]
+            usuario.email = datos["email"]
+            usuario.telefono = datos["telefono"]
+            usuario.cargo_o_area = datos["cargo_o_area"]
+            usuario.perfil_titular_configurado = True
+            if cambio_rut_o_titular or not usuario.fecha_reasignacion_titular:
+                usuario.fecha_reasignacion_titular = timezone.now()
+
+            campos_update = [
+                "nombre_titular",
+                "rut",
+                "email",
+                "telefono_cifrado",
+                "cargo_o_area",
+                "perfil_titular_configurado",
+                "fecha_reasignacion_titular",
+                "fecha_actualizacion_perfil",
+            ]
+
+            nueva_clave = datos.get("nueva_password") or ""
+            if nueva_clave:
+                usuario.set_password(nueva_clave)
+                campos_update.append("password")
+
+            reiniciar_mfa = bool(datos.get("reiniciar_mfa_para_nuevo_titular"))
+            if reiniciar_mfa:
+                usuario.mfa_secreto_cifrado = ""
+                usuario.mfa_habilitado = False
+                campos_update.extend(["mfa_secreto_cifrado", "mfa_habilitado"])
+
+            usuario.save(update_fields=list(dict.fromkeys(campos_update)))
+
+            if nueva_clave:
+                update_session_auth_hash(request, usuario)
+
+            registrar_evento(
+                request=request,
+                accion="ACTUALIZACION_PERFIL_GESTION",
+                modelo_afectado="Usuario",
+                objeto_id=usuario.pk,
+                detalle=(
+                    f"Cuenta genérica '{usuario.username}' actualizada para titular "
+                    f"'{usuario.nombre_titular}' (RUT {usuario.rut}). "
+                    f"Cambio clave: {'sí' if nueva_clave else 'no'}. "
+                    f"Reinicio MFA: {'sí' if reiniciar_mfa else 'no'}."
+                ),
+            )
+
+            if reiniciar_mfa:
+                logout(request)
+                request.session[SESSION_PRE_MFA_USER_ID] = usuario.pk
+                request.session[SESSION_LOGIN_MODE] = MODO_GESTION
+                messages.info(
+                    request,
+                    "Datos actualizados y MFA reiniciado. Escanea el nuevo código QR por única vez.",
+                )
+                return redirect("accounts:mfa_setup")
+
+            messages.success(
+                request,
+                "Datos del titular y configuración de la cuenta actualizados correctamente.",
+            )
+            return redirect("accounts:perfil_gestion")
+    else:
+        form = PerfilCuentaGestionForm(initial=valores_iniciales, usuario=usuario)
+
+    return render(
+        request,
+        "accounts/perfil_gestion.html",
+        {
+            "form": form,
+            "usuario_cuenta": usuario,
+        },
+    )
+
+
+@login_required
+@require_http_methods(["POST"])
+def solicitar_baja_datos_view(request):
+    usuario = request.user
+    usuario.fecha_solicitud_baja = timezone.now()
+    usuario.is_active = False
+    usuario.save(update_fields=["fecha_solicitud_baja", "is_active"])
+
+    registrar_evento(
+        request=request,
+        accion="SOLICITUD_BAJA_LEY_21719",
+        modelo_afectado="Usuario",
+        objeto_id=usuario.pk,
+        detalle="Usuario solicitó supresión/baja de cuenta (plazo legal 30 días).",
+    )
+    logout(request)
+    messages.info(
+        request,
+        "Tu solicitud de baja de cuenta fue registrada (Ley 21.719). Tus datos serán anonimizados en un máximo de 30 días.",
+    )
+    return redirect("accounts:login")
 
 
 @require_http_methods(["POST"])

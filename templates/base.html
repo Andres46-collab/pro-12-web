@@ -525,7 +525,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       {% if user.is_authenticated %}
-        {% if user.is_superuser or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" %}
+        {% if user.is_superuser or user.is_staff or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" or user.rol and user.rol.codigo == "SECRETARIA" %}
           <a class="brand" href="{% url 'missions:lista' %}">
         {% else %}
           <a class="brand" href="{% url 'volunteers:mi_portal' %}">
@@ -542,10 +542,11 @@
 
       {% if user.is_authenticated %}
         <nav class="nav-links" aria-label="Navegación principal">
-          {% if user.is_superuser or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" %}
+          {% if user.is_superuser or user.is_staff or user.rol and user.rol.codigo == "ADMIN" or user.rol and user.rol.codigo == "COORDINADOR" or user.rol and user.rol.codigo == "SECRETARIA" %}
             <a href="{% url 'missions:lista' %}">Operativos</a>
             <a href="{% url 'volunteers:lista' %}">Voluntarios</a>
             <a href="{% url 'core:auditoria' %}">Auditoría Atlas</a>
+            <a href="{% url 'accounts:perfil_gestion' %}">Mi Perfil</a>
             <a class="cta-nav" href="{% url 'missions:crear' %}">+ Nuevo Operativo</a>
           {% else %}
             <a href="{% url 'volunteers:mi_portal' %}">Mi Portal</a>
